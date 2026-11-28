@@ -1,3 +1,9 @@
+## [2026-11-28] ingest | Side Project `flow-creator` Spun Up, Moved Out & Handed Off
+
+- Built a local side project `flow-creator` (Google Flow image automation for Episode #07 Part 1C) during this session; mapped the Flow hierarchy/controls/downloads and validated x4 + 4K generation.
+- Moved it out of the kernel workspace to `/home/kingb/aim-agents/flow-creator`, with its own `HANDOFF.md` and `memory-wiki/`; `aim-joshua/workspace/` left empty and `main` clean.
+- Side-project blocker (not kernel): Flow returned `Failed — unusual activity`; generation paused for cooldown. Do not recreate this project under `aim-joshua/workspace/`.
+
 ## [2026-11-28] ingest | Epic `#142` P0s: Zero-Vector Guard (`#156`) + Doctor Embedding Probe (`#173`)
 
 - `#156` (`2aac1673`, dual-OS smoke + gitleaks green, `99/99` pytest): `bootstrap_brain.index_file()` now skips any chunk whose embedding is missing/all-zero instead of persisting `[0.0]*768`; `bootstrap_foundation()` counts skips, prints a loud `[ERROR]`, and exits `1` unless the operator passes the new `./aim index --allow-lexical-only` opt-in (FTS-only). `seed_default_lance` remains the only intentional lexical-only build. Storage-layer `_normalize_fragments` still requires a 768-dim vector; session-history `add_fragments` is untouched.

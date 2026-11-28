@@ -1,8 +1,8 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2026-11-28T06:00:00Z
+> **Updated:** 2026-11-28T17:20:00Z
 > **Updated by:** OpenCode (deepseek-flash, session `ses_dedc690adffetv1kmeP4M0FvVV`)
-> **Priority Mission:** Epic `#142` P0s — `#156` (zero-vector guard) + `#173` (doctor embedding probe) SHIPPED on `main` (`2aac1673`, `99/99`, Ubuntu+Windows CI green). Epic `#181` scoped migrations all CLOSED; auditor E2E report sent (`thr_8833d4ec85eb`); private/live-vertical tickets filed as board Backlog (`#182`, `aim-youtube#23`, `aim-gbp#1`). Next: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` still approval-gated).
+> **Priority Mission:** Epic `#142` P0s — `#156` (zero-vector guard) + `#173` (doctor embedding probe) SHIPPED on `main` (`2aac1673`, `99/99`, Ubuntu+Windows CI green). Epic `#181` scoped migrations all CLOSED; auditor E2E report sent (`thr_8833d4ec85eb`); private/live-vertical tickets filed as board Backlog (`#182`, `aim-youtube#23`, `aim-gbp#1`). Side project `flow-creator` (Google Flow image automation) mapped/built and moved out to `~/aim-agents/flow-creator` with its own handoff/wiki; `aim-joshua` is clean. Next: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` still approval-gated).
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
 
 ---
@@ -10,6 +10,7 @@
 ## 0. COMPLETED WORK (DO NOT REVISIT)
 | Session | Work | Status |
 |---------|------|--------|
+| 2026-11-28 side | `flow-creator` (Google Flow image automation): mapped the Flow hierarchy/controls/downloads, validated x4 + 4K, built aim-browser and Playwright CDP drivers, encoded Part 1C (`prompts/1c.json`). Moved out to `~/aim-agents/flow-creator` with its own `HANDOFF.md` + `memory-wiki/`; `aim-joshua/workspace/` left empty. Flow returned `Failed — unusual activity` (side-project blocker; awaiting cooldown). | ✅ MOVED (external) |
 | 2026-11-28 P0s | Epic `#142`: `#156` zero-vector guard (offline `aim index` refuses `[0.0]*768`, exits `1`, new `--allow-lexical-only` opt-in) + `#173` doctor embedding probe (`probe_embedding_provider`, `--fix` shebang/mailbox repair, `--strict` exit codes); `2aac1673`, dual-OS smoke + gitleaks green, `99/99` pytest; board Done. | ✅ SHIPPED |
 | 2026-11-28 E2E | #181 scoped migrations completed: `aim-connect#319` CLOSED (`d84638e`, WS submit via `amail --driver tmux` Enter-only/zero Escape + `/api/swarm/activity` reads Maildir, `160/160`), `aim-office#33` CLOSED (`3b2e7d1`, UI relabel, `22/22` Vitest + `3/3` pytest), `aim-google#21` CLOSED (PR `#22`, README footer → `aim-mailbox`, all CI green, WIP `docs/ecosystem-aim-codex` untouched); shared engine synced `v1.2.1`; auditor new-thread E2E report sent (`thr_8833d4ec85eb`), original dispatch ACKed. | ✅ SHIPPED (awaiting auditor E2E) |
 | ca771035→e0dc4bff | #181 (kernel + fleet sweep, `v1.2.1`, `90/90`, Ubuntu+Windows CI green): A-Mail (`amail` / `aim-mail`, `aim-mailbox` `v0.3.0`) is the sole transport; `AGENTS.md` + `default_AGENTS.md` §8c, `FLEET_ORCHESTRATION.md` §4, README, non-blocking `aim doctor` checks, `tests/test_issue_181_amail.py`. `aim-mailbox#19` (`8f78f91`), `aim-skill-library#35` (`043d462`, PR `#36`), `aim-coagents#20` (`ed5a892`, §6/§7 DNA preserved); public docs in `aim-ecosystem` / `aim-browser` / `aim-flight-recorder` / `aim-calc-skill` / `aim-cron-dashboard` / `aim-memory` / `aim-calendar` / `aim-office`; 6 specialist desks registered in both mailboxes; auditor status reply delivered. Open migrations: `aim-connect#319`, `aim-office#33`, `aim-google#21`; private/live verticals deferred. | 🚧 IN PROGRESS (E2E) |
@@ -96,6 +97,7 @@ Follow strict GitOps workflow for any future tasks:
 - **A-Mail E2E Pending Auditor Sign-off:** Scoped code migrations are CLOSED and green, but `#181` stays open until `aim-auditor` certifies the E2E pass. Do not close the epic on the strength of the self-report alone.
 - **Shared Engine Sync:** `~/.aim/engine` is now `v1.2.1` (matches repo); re-run `./aim engine sync` after any version bump. Do not register project-local `mcp_lancedb.py` paths.
 - **Offline Index Is Fail-Closed Now (`#156`):** `./aim index` refuses to write zero-vector fragments when embeddings are offline and exits `1`; pass `--allow-lexical-only` only when FTS-only retrieval is acceptable. Do not "fix" the new error by disabling the guard. Re-index online (or with the opt-in) to heal the pre-existing ~19 zero-norm fragments.
+- **Side Project Is External (`flow-creator`):** The Google Flow automation project lives at `~/aim-agents/flow-creator` with its own `HANDOFF.md` and `memory-wiki/` — it is **not** part of the kernel and must not be recreated under `aim-joshua/workspace/`. Its Flow account is currently flagged (`Failed — unusual activity`); cooldown required before any `--go`.
 
 ---
 
@@ -115,7 +117,7 @@ Follow strict GitOps workflow for any future tasks:
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-Upstream `aim-joshua` is clean on `main` (`v1.2.1`, `99/99` dual-OS pytest) and the shared MCP engine is synced to `v1.2.1`. A-Mail (`amail` / `aim-mail`, `aim-mailbox` `v0.3.0`) is the sole transport (`AGENTS.md` §8c); **all scoped migrations are CLOSED** (`aim-connect#319`, `aim-office#33`, `aim-google#21`), leaving only board-Backlog private/live-vertical follow-ups. `aim-auditor` holds the E2E pass on thread `thr_8833d4ec85eb`. Epic `#142` P0s `#156`/`#173` shipped, so offline indexing is now fail-closed and `aim doctor` probes the embedding provider; remaining P0s are `#150`, `#154`, `#159` (`#143` approval-gated).
+Upstream `aim-joshua` is clean on `main` (`v1.2.1`, `99/99` dual-OS pytest) and the shared MCP engine is synced to `v1.2.1`. A-Mail (`amail` / `aim-mail`, `aim-mailbox` `v0.3.0`) is the sole transport (`AGENTS.md` §8c); **all scoped migrations are CLOSED** (`aim-connect#319`, `aim-office#33`, `aim-google#21`), leaving only board-Backlog private/live-vertical follow-ups. `aim-auditor` holds the E2E pass on thread `thr_8833d4ec85eb`. Epic `#142` P0s `#156`/`#173` shipped, so offline indexing is now fail-closed and `aim doctor` probes the embedding provider; remaining P0s are `#150`, `#154`, `#159` (`#143` approval-gated). Separately, the `flow-creator` Google Flow automation project was moved to `~/aim-agents/flow-creator` and is external to this kernel.
 
 ---
 
@@ -134,3 +136,4 @@ Upstream `aim-joshua` is clean on `main` (`v1.2.1`, `99/99` dual-OS pytest) and 
 3. Work the private/live follow-ups from the board Backlog (`#182`, `aim-youtube#23`, `aim-gbp#1`) without waking the DND vertical.
 4. Close `#181` only after `aim-auditor` certifies the E2E pass.
 5. Continue Epic `#142` P0s: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` approval-gated).
+6. Side project `flow-creator` is external (`~/aim-agents/flow-creator`, own handoff/wiki); do not resurrect it in this repo. Its Flow generation is paused pending a cooldown after the `Failed — unusual activity` flag.
