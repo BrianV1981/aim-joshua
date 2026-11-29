@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import hashlib
 import os
 import re
 import sqlite3
@@ -286,50 +287,96 @@ class VectorBackend:
                     + (" and rebuilt FTS index." if rebuild_fts else ".")
                 )
 
+    def _projected_rows(self, table, columns):
+        """Read only the requested columns (never the 768-dim vectors) as list-of-dicts."""
+        try:
+            return table.search().select(list(columns)).to_arrow().to_pylist()
+        except Exception:
+            rows = table.to_arrow().to_pylist()
+            return [{column: row.get(column) for column in columns} for row in rows]
+
     def upsert_fragments(self, fragments, *, purge_predicate=None, compact_immediate=False):
         """
-        Atomically replace matching fragments under an exclusive advisory file lock,
-        compact old manifests safely (retaining recent versions for 5 minutes on live DBs
-        so concurrent MCP readers never hit unlinked .lance files), and rebuild FTS once.
+        Incrementally replace matching fragments under an exclusive advisory file lock
+        (Issue #154): delete only the incoming ``session_id``s plus any rows matched by
+        ``purge_predicate``, reuse stable ``fragment_id``s for unchanged chunks, append
+        only the new fragments, and rebuild FTS once. Table compaction is intentionally
+        not performed here — ``aim clean`` owns ``optimize()``.
         """
         with _lance_write_lock(self.path):
-            existing_rows = []
-            if self.table_name in list_lance_tables(self.db):
-                try:
-                    existing_rows = self.db.open_table(self.table_name).to_arrow().to_pylist()
-                except Exception:
-                    existing_rows = []
+            self.ensure_table()
+            table = self.db.open_table(self.table_name)
 
             incoming_sids = {str(f.get("session_id", "")) for f in fragments if f.get("session_id")}
-            if purge_predicate is not None:
-                surviving = [r for r in existing_rows if not purge_predicate(r, incoming_sids)]
-            else:
-                surviving = [r for r in existing_rows if r.get("session_id") not in incoming_sids]
-
-            max_existing_id = max(
-                (int(r["fragment_id"]) for r in surviving if r.get("fragment_id") is not None),
+            rows = self._projected_rows(
+                table, ("fragment_id", "session_id", "type", "source_db", "content")
+            )
+            global_max = max(
+                (int(r["fragment_id"]) for r in rows if r.get("fragment_id") is not None),
                 default=0,
             )
-            new_records = self._normalize_fragments(fragments, start_id=max_existing_id + 1)
-            combined = surviving + new_records
 
-            if combined:
-                self.db.create_table(self.table_name, data=combined, schema=FRAGMENT_SCHEMA, mode="overwrite")
-            else:
-                self.db.create_table(self.table_name, schema=FRAGMENT_SCHEMA, mode="overwrite")
+            reuse_by_sha = {}
+            reuse_by_content = {}
+            for row in rows:
+                sid = str(row.get("session_id") or "")
+                if sid not in incoming_sids:
+                    continue
+                fid = row.get("fragment_id")
+                content = row.get("content")
+                if fid is None or not content:
+                    continue
+                fid = int(fid)
+                content = str(content)
+                reuse_by_content[(sid, content)] = fid
+                reuse_by_sha[(sid, hashlib.sha256(content.encode("utf-8")).hexdigest())] = fid
 
-            tbl = self.db.open_table(self.table_name)
-            retention = timedelta(seconds=0) if compact_immediate else timedelta(minutes=5)
+            sid_list = sorted(incoming_sids)
+            for start in range(0, len(sid_list), 500):
+                chunk = sid_list[start : start + 500]
+                quoted = ", ".join(sql_quote(sid) for sid in chunk)
+                table.delete(f"session_id IN ({quoted})")
+
+            extra_delete_ids = set()
+            if purge_predicate is not None:
+                for row in rows:
+                    sid = str(row.get("session_id") or "")
+                    if sid in incoming_sids:
+                        continue
+                    if row.get("fragment_id") is not None and purge_predicate(row, incoming_sids):
+                        extra_delete_ids.add(int(row["fragment_id"]))
+            extra_ids = sorted(extra_delete_ids)
+            for start in range(0, len(extra_ids), 500):
+                chunk = extra_ids[start : start + 500]
+                table.delete("fragment_id IN (" + ", ".join(str(i) for i in chunk) + ")")
+
+            provisional = self._normalize_fragments(fragments, start_id=global_max + 1)
+            used_ids = set()
+            records = []
+            for record in provisional:
+                sid = str(record.get("session_id") or "")
+                content = str(record.get("content") or "")
+                reused = None
+                if content:
+                    reused = reuse_by_sha.get((sid, hashlib.sha256(content.encode("utf-8")).hexdigest()))
+                    if reused is None:
+                        reused = reuse_by_content.get((sid, content))
+                if reused is not None and reused not in used_ids:
+                    record["fragment_id"] = reused
+                used_ids.add(record["fragment_id"])
+                records.append(record)
+
+            if records:
+                table.add(records)
+
             try:
-                tbl.optimize(cleanup_older_than=retention)
+                rebuild_fts_index(table, "content")
             except Exception:
                 pass
-            try:
-                rebuild_fts_index(tbl, "content")
-            except Exception:
-                pass
-            print(f"[SUCCESS] Upserted {len(new_records)} fragments ({len(combined)} total) and rebuilt FTS index once.")
-            return len(new_records)
+
+            total = table.count_rows()
+            print(f"[SUCCESS] Upserted {len(records)} fragments ({total} total) and rebuilt FTS index once.")
+            return len(records)
 
     def compact(self, *, immediate=False):
         """Compact LanceDB manifests under the advisory write lock."""
