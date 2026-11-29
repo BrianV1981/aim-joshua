@@ -53,3 +53,22 @@ def test_entry_point_modules_are_importable():
     import mcp_lancedb
 
     assert callable(mcp_lancedb.main)
+
+
+def test_release_workflow_is_tag_driven_and_uses_trusted_publishing():
+    path = os.path.join(AIM_ROOT, ".github", "workflows", "release.yml")
+    assert os.path.isfile(path)
+    with open(path, encoding="utf-8") as fh:
+        workflow = fh.read()
+    assert "'v*'" in workflow or '"v*"' in workflow
+    assert "pypa/gh-action-pypi-publish" in workflow
+    assert "id-token: write" in workflow
+
+
+def test_release_runbook_documents_single_source_of_truth():
+    path = os.path.join(AIM_ROOT, "RELEASE.md")
+    assert os.path.isfile(path)
+    with open(path, encoding="utf-8") as fh:
+        runbook = fh.read()
+    assert "VERSION" in runbook and "pyproject.toml" in runbook
+    assert "Trusted Publisher" in runbook or "Trusted Publishing" in runbook

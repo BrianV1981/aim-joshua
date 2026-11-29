@@ -1,7 +1,20 @@
 # J.O.S.H.U.A.
 **Joint Operational Systems for Heuristic User Automation**
 
-J.O.S.H.U.A. is an open-source, CLI-agnostic Operating System designed to serve as the foundational brain, memory, and infrastructure for autonomous AI coding agents. External LanceDB (RAG) memory, GitOps guardrails, encrypted Blackbox session continuity, and Parquet "Datajack" knowledge cartridges. v1.1.4 — Production-tested, trenches-first.
+J.O.S.H.U.A. is an open-source, CLI-agnostic Operating System designed to serve as the foundational brain, memory, and infrastructure for autonomous AI coding agents. External LanceDB (RAG) memory, GitOps guardrails, encrypted Blackbox session continuity, and Parquet "Datajack" knowledge cartridges. v1.2.1 — Production-tested, trenches-first.
+
+## 📦 Install from PyPI (MCP server + CLI)
+
+The lightweight package ships the **MCP retrieval server** and the `aim` CLI code (no project data, virtualenvs, or databases):
+
+```bash
+pip install aim-joshua
+
+# Run the MCP server on demand (stdio), no permanent install:
+uvx --from aim-joshua aim-joshua-mcp
+```
+
+Console scripts: `aim` and `aim-joshua-mcp`. A pip-installed `aim` operates on a project that already contains `joshua_os/.aim_core`; for the full OS (installer, worktrees, shared engine), use the Quickstart installers below.
 
 ## 🚀 Quickstart & Installation
 
