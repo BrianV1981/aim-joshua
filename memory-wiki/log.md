@@ -316,3 +316,10 @@
 - Added `RELEASE.md` (SemVer runbook: two-file single source `VERSION` + `pyproject.toml`, tag `vX.Y.Z`, one-time PyPI trusted-publisher config with owner `BrianV1981`, repo `aim-joshua`, workflow `release.yml`, environment `pypi`). Updated README with a PyPI/`uvx` install section and refreshed the stale `v1.1.4` badge to `v1.2.1`.
 - Verified `python -m build` produces `aim_joshua-1.2.1-py3-none-any.whl` (~133 KB) + `.tar.gz` (~160 KB); extended `tests/test_packaging.py` to assert the release workflow + runbook. Confirmed PyPI name `aim-joshua` is unclaimed (HTTP 404) and documented that legacy tags `v1.4.0`–`v1.7.0` belong to a pre-reset era (current lineage `v1.0.0`→`v1.1.x`→`v1.2.1`). Shipped `7b17303f` on `main`, dual-OS smoke + gitleaks green.
 - Updated `pages/operations.md`.
+
+---
+
+## [2026-11-29] ingest | Version Bump to v1.8.0 (Deliberate Leap Above Legacy Tags) (#159)
+- Bumped the repo to **`v1.8.0`**: root `VERSION`, `joshua_os/VERSION`, and `pyproject.toml` all set to `1.8.0` (root↔engine parity enforced by `test_semver_ga_posture`; tag↔package parity enforced by `tests/test_packaging.py` + `release.yml`). `CHANGELOG.md` documents the rationale: the jump from `v1.2.1` to `v1.8.0` is a deliberate ordering decision to sit above the legacy `v1.4.0`–`v1.7.0` pre-reset (March 2026) tags; it is a MINOR, non-breaking release, not a major upgrade. `RELEASE.md` updated with the three-file source of truth and the "Why v1.8.0" note. README badge refreshed.
+- Verified `python -m build` → `aim_joshua-1.8.0-py3-none-any.whl` (~133 KB) + `.tar.gz` (~160 KB); full suite `113` passed locally (3 host-only `keyring` failures pass in CI). Shipped `16f9fa07` on `main`, dual-OS smoke + gitleaks green; shared engine synced to `v1.8.0`.
+- Updated `index.md`, `pages/operations.md`, and `pages/ci-testing.md`.
