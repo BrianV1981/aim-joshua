@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aim-joshua"
-version = "1.2.1"
+version = "1.8.0"
 description = "J.O.S.H.U.A. — CLI-agnostic OS brain for A.I.M. agents: hybrid LanceDB memory and MCP retrieval."
 readme = "README.md"
 requires-python = ">=3.10"

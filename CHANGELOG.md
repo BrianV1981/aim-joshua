@@ -1,7 +1,13 @@
-## [Unreleased]
-- Feature: One shared, versioned MCP engine at `~/.aim/engine` with strict per-project DB resolution and fail-closed behavior; adds `./aim engine status|sync`, installer/`./aim update` wiring, and `AIM_MEMORY_DB` / `AIM_UMBRELLA_SCAN` escape hatches (#141)
-
 # Changelog
+
+## [v1.8.0] - 2026-11-29
+- **Version note:** Deliberately jumps from `v1.2.1` to `v1.8.0` to stay numerically above the legacy `v1.4.0`–`v1.7.0` tags from the pre-reset March-2026 era. This is **not** a breaking release; it remains the backward-compatible `v1.0.0` → `v1.1.x` → `v1.2.x` lineage plus the features below. The current lineage is documented in `RELEASE.md`.
+- Feature: PyPI packaging — `pyproject.toml`, `aim` + `aim-joshua-mcp` console scripts, ~133 KB wheel / ~160 KB sdist (venv/assets excluded) — and a tag-driven Trusted Publishing release workflow (`release.yml`, `RELEASE.md`) (#159)
+- Feature: One shared, versioned MCP engine at `~/.aim/engine` with strict per-project DB resolution and fail-closed behavior; adds `./aim engine status|sync`, installer/`./aim update` wiring, and `AIM_MEMORY_DB` / `AIM_UMBRELLA_SCAN` escape hatches (#141)
+- Feature: Incremental delete+add LanceDB upsert with stable `fragment_id` reuse; `optimize()` moved to `aim clean` (1k: `0.161s→0.020s`, 10k: `1.666s→0.065s`) (#154)
+- Fix: Atomic shared-engine sync (staged temp dir → `os.replace`), `~/.aim/engine.prev` snapshots, import verification, auto-restore, and `./aim engine rollback` (#150)
+- Fix: Refuse to write zero-vector fragments when embeddings are offline; `--allow-lexical-only` opt-in (#156)
+- Feature: `aim doctor --fix` (shebang/mailbox repair) plus embedding-provider connectivity probe and `--strict` exit codes (#173)
 
 ## [v1.2.1] - 2026-11-26
 - Fix: make A-Mail doctor test Windows extension-agnostic (#181)
