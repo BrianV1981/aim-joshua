@@ -1,0 +1,55 @@
+import importlib.util
+import os
+import sys
+
+import pytest
+
+AIM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE_DIR = os.path.join(AIM_ROOT, "joshua_os", ".aim_core")
+
+tomllib = pytest.importorskip("tomllib", reason="pyproject parsing needs Python 3.11+ tomllib")
+
+
+def _pyproject():
+    with open(os.path.join(AIM_ROOT, "pyproject.toml"), "rb") as fh:
+        return tomllib.load(fh)
+
+
+def test_entry_points_and_metadata():
+    project = _pyproject()["project"]
+    assert project["name"] == "aim-joshua"
+    assert project["scripts"]["aim"] == "aim_cli:main"
+    assert project["scripts"]["aim-joshua-mcp"] == "mcp_lancedb:main"
+
+    with open(os.path.join(AIM_ROOT, "VERSION"), encoding="utf-8") as fh:
+        version = fh.read().strip().lstrip("v")
+    assert project["version"] == version, "pyproject version must track VERSION"
+
+
+def test_wheel_targets_core_and_excludes_heavy_dirs():
+    setuptools = _pyproject()["tool"]["setuptools"]
+    assert setuptools["package-dir"][""] == "joshua_os/.aim_core"
+    blob = repr(setuptools)
+    for excluded in ("venv", "assets", "memory_lance", "archive"):
+        assert excluded not in blob, f"{excluded} must not be packaged"
+
+
+def test_listed_modules_and_packages_exist():
+    setuptools = _pyproject()["tool"]["setuptools"]
+    for module in setuptools.get("py-modules", []):
+        assert os.path.isfile(os.path.join(CORE_DIR, module + ".py")), f"missing {module}.py"
+    for package in setuptools.get("packages", []):
+        pkg_dir = os.path.join(CORE_DIR, *package.split("."))
+        assert os.path.isdir(pkg_dir), f"missing package dir {package}"
+        assert os.path.isfile(os.path.join(pkg_dir, "__init__.py")), f"{package} needs __init__.py"
+
+
+def test_entry_point_modules_are_importable():
+    if CORE_DIR not in sys.path:
+        sys.path.insert(0, CORE_DIR)
+    for name in ("aim_cli", "mcp_lancedb"):
+        spec = importlib.util.find_spec(name)
+        assert spec is not None, f"{name} must be importable"
+    import mcp_lancedb
+
+    assert callable(mcp_lancedb.main)

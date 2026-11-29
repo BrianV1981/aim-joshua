@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aim-joshua"
+version = "1.2.1"
+description = "J.O.S.H.U.A. — CLI-agnostic OS brain for A.I.M. agents: hybrid LanceDB memory and MCP retrieval."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Brian Vasquez", email = "brianv1981@gmail.com"}]
+keywords = ["mcp", "lancedb", "rag", "agents", "memory"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "fastmcp>=3.1.1",
+    "lancedb>=0.4.0",
+    "pandas>=2.0.0",
+    "tantivy>=0.20.0",
+    "requests>=2.32.5",
+    "cryptography>=42.0.0",
+    "keyring>=25.7.0",
+    "google-genai>=1.68.0",
+    "rich>=14.3.3",
+    "questionary>=2.1.1",
+    "SecretStorage>=3.5.0; sys_platform == 'linux'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/BrianV1981/aim-joshua"
+Repository = "https://github.com/BrianV1981/aim-joshua"
+
+[project.scripts]
+aim = "aim_cli:main"
+aim-joshua-mcp = "mcp_lancedb:main"
+
+[tool.setuptools]
+package-dir = {"" = "joshua_os/.aim_core"}
+packages = ["plugins", "plugins.datajack"]
+py-modules = [
+    "agy_workspace_trust",
+    "aim_batch_merge",
+    "aim_cli",
+    "aim_config",
+    "aim_delegate",
+    "aim_doctor",
+    "aim_engine",
+    "aim_init",
+    "aim_projects",
+    "aim_router",
+    "aim_vault",
+    "audit_tools",
+    "blackbox_vault",
+    "bootstrap_brain",
+    "bootstrap_install",
+    "cli_memory",
+    "cli_vault",
+    "config_utils",
+    "extract_signal",
+    "handoff_pulse_generator",
+    "heartbeat",
+    "lance_backend",
+    "maintenance",
+    "mcp_lancedb",
+    "reasoning_utils",
+    "recall_tools",
+    "register_mcp",
+    "retriever",
+    "session_naming",
+]

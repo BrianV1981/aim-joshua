@@ -203,5 +203,10 @@ def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
         return f"Retrieval Error: {str(e)}"
 
 
-if __name__ == "__main__":
+def main():
+    """Console-script entry point for the MCP server (stdio transport)."""
     mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
