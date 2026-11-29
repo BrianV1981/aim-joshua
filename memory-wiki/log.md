@@ -1,3 +1,10 @@
+## [2026-11-28] ingest | Windows 11 Deepseek Host Verified on Shared MCP Engine
+
+- Verified the Windows 11 deepseek-harness host: Antigravity (`~/.gemini/config/mcp_config.json`), Codex (`~/.codex/config.toml`), Claude (`~/.claude.json`), and OpenCode (`~/.config/opencode/opencode.json`) all register `search_lancedb` against the shared engine `C:\Users\kingb\.aim\engine` (`v1.2.1`).
+- The old `C:\joshua\joshua_os\...` entry survives only in `.gemini/config/mcp_config.json.pre-aim.bak`; `C:\joshua` / `philosophers-after-dark` remain only in Antigravity `trustedWorkspaces` (workspace trust, not MCP registration).
+- No config changes required; restart the harnesses and confirm per-project `DB:` provenance. Per-project CLI parity still needs `.\aim.cmd update`.
+- A-Mail fleet-update approach discussed; no messages dispatched (operator approval required).
+
 ## [2026-11-28] ingest | Side Project `flow-creator` Spun Up, Moved Out & Handed Off
 
 - Built a local side project `flow-creator` (Google Flow image automation for Episode #07 Part 1C) during this session; mapped the Flow hierarchy/controls/downloads and validated x4 + 4K generation.

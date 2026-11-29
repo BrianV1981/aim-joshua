@@ -1,8 +1,8 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2026-11-28T17:20:00Z
+> **Updated:** 2026-11-29T03:57:06Z
 > **Updated by:** OpenCode (deepseek-flash, session `ses_dedc690adffetv1kmeP4M0FvVV`)
-> **Priority Mission:** Epic `#142` P0s — `#156` (zero-vector guard) + `#173` (doctor embedding probe) SHIPPED on `main` (`2aac1673`, `99/99`, Ubuntu+Windows CI green). Epic `#181` scoped migrations all CLOSED; auditor E2E report sent (`thr_8833d4ec85eb`); private/live-vertical tickets filed as board Backlog (`#182`, `aim-youtube#23`, `aim-gbp#1`). Side project `flow-creator` (Google Flow image automation) mapped/built and moved out to `~/aim-agents/flow-creator` with its own handoff/wiki; `aim-joshua` is clean. Next: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` still approval-gated).
+> **Priority Mission:** Epic `#142` P0s — `#156` (zero-vector guard) + `#173` (doctor embedding probe) SHIPPED on `main` (`2aac1673`, `99/99`, Ubuntu+Windows CI green). Epic `#181` scoped migrations all CLOSED; auditor E2E report sent (`thr_8833d4ec85eb`); private/live-vertical tickets filed as board Backlog (`#182`, `aim-youtube#23`, `aim-gbp#1`). Side project `flow-creator` (Google Flow image automation) mapped/built and moved out to `~/aim-agents/flow-creator` with its own handoff/wiki; `aim-joshua` is clean. Windows 11 deepseek host verified on the shared engine `v1.2.1` (no changes needed). Next: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` still approval-gated).
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
 
 ---
@@ -10,6 +10,7 @@
 ## 0. COMPLETED WORK (DO NOT REVISIT)
 | Session | Work | Status |
 |---------|------|--------|
+| 2026-11-28 win11 | Windows 11 deepseek host verified: Antigravity (`~/.gemini/config/mcp_config.json`), Codex (`~/.codex/config.toml`), Claude (`~/.claude.json`), OpenCode (`~/.config/opencode/opencode.json`) all register `search_lancedb` against the shared engine `C:\Users\kingb\.aim\engine` (`v1.2.1`). Old `C:\joshua\joshua_os\...` only in `.pre-aim.bak`; `C:\joshua` / `philosophers-after-dark` remain only as Antigravity `trustedWorkspaces`. No changes needed. | ✅ VERIFIED |
 | 2026-11-28 side | `flow-creator` (Google Flow image automation): mapped the Flow hierarchy/controls/downloads, validated x4 + 4K, built aim-browser and Playwright CDP drivers, encoded Part 1C (`prompts/1c.json`). Moved out to `~/aim-agents/flow-creator` with its own `HANDOFF.md` + `memory-wiki/`; `aim-joshua/workspace/` left empty. Flow returned `Failed — unusual activity` (side-project blocker; awaiting cooldown). | ✅ MOVED (external) |
 | 2026-11-28 P0s | Epic `#142`: `#156` zero-vector guard (offline `aim index` refuses `[0.0]*768`, exits `1`, new `--allow-lexical-only` opt-in) + `#173` doctor embedding probe (`probe_embedding_provider`, `--fix` shebang/mailbox repair, `--strict` exit codes); `2aac1673`, dual-OS smoke + gitleaks green, `99/99` pytest; board Done. | ✅ SHIPPED |
 | 2026-11-28 E2E | #181 scoped migrations completed: `aim-connect#319` CLOSED (`d84638e`, WS submit via `amail --driver tmux` Enter-only/zero Escape + `/api/swarm/activity` reads Maildir, `160/160`), `aim-office#33` CLOSED (`3b2e7d1`, UI relabel, `22/22` Vitest + `3/3` pytest), `aim-google#21` CLOSED (PR `#22`, README footer → `aim-mailbox`, all CI green, WIP `docs/ecosystem-aim-codex` untouched); shared engine synced `v1.2.1`; auditor new-thread E2E report sent (`thr_8833d4ec85eb`), original dispatch ACKed. | ✅ SHIPPED (awaiting auditor E2E) |
@@ -137,3 +138,4 @@ Upstream `aim-joshua` is clean on `main` (`v1.2.1`, `99/99` dual-OS pytest) and 
 4. Close `#181` only after `aim-auditor` certifies the E2E pass.
 5. Continue Epic `#142` P0s: `#150` atomic engine rollback, `#154` incremental upsert, `#159` packaging (`#143` approval-gated).
 6. Side project `flow-creator` is external (`~/aim-agents/flow-creator`, own handoff/wiki); do not resurrect it in this repo. Its Flow generation is paused pending a cooldown after the `Failed — unusual activity` flag.
+7. On the Windows 11 host: restart Antigravity/Codex/Claude/OpenCode and confirm each `search_lancedb` result shows `DB: <project>\joshua_os\memory_lance`; run `.\aim.cmd update` inside `C:\joshua` and `philosophers-after-dark` for CLI parity.
