@@ -166,6 +166,22 @@ def cmd_engine(args):
             print("Fix: ./aim engine sync")
         return
 
+    if action == "rollback":
+        try:
+            info = aim_engine.rollback(engine_root)
+        except RuntimeError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            sys.exit(1)
+        print(f"[SUCCESS] Rolled back shared MCP engine to {info['version']} at {info['root']}")
+        try:
+            import register_mcp
+
+            touched = register_mcp.register_all_harnesses(engine_root=info["root"], force=True)
+            print(f"[*] Re-registered search_lancedb for: {', '.join(touched) or '(no harnesses detected)'}")
+        except Exception as exc:
+            print(f"[WARN] Engine rolled back but harness re-registration failed: {exc}", file=sys.stderr)
+        return
+
     info = aim_engine.install_engine(
         OS_DIR,
         root=engine_root,
@@ -1253,6 +1269,7 @@ def build_parser() -> argparse.ArgumentParser:
     engine_parser.add_argument("--engine-root", default=None, help="Override the shared engine root")
     engine_sub = engine_parser.add_subparsers(dest="engine_command")
     engine_sub.add_parser("status", help="Show shared engine path, version, and health")
+    engine_sub.add_parser("rollback", help="Restore the previous engine archived at engine.prev")
     for _engine_action in ("sync", "install", "update"):
         _engine_action_parser = engine_sub.add_parser(
             _engine_action, help=f"{_engine_action.capitalize()} the shared MCP engine from this install"

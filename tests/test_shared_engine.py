@@ -146,3 +146,94 @@ def test_cli_engine_status_reports_missing_engine(tmp_path):
     assert "SHARED MCP ENGINE" in result.stdout
     assert "NOT INSTALLED" in result.stdout
     assert "./aim engine sync" in result.stdout
+
+
+def test_install_engine_archives_previous_snapshot(tmp_path):
+    root = tmp_path / "engine"
+    v1 = _fake_engine_source(tmp_path / "v1", version="v1.0.0")
+    v2 = _fake_engine_source(tmp_path / "v2", version="v2.0.0")
+
+    aim_engine.install_engine(str(v1), root=str(root), build=False)
+    aim_engine.install_engine(str(v2), root=str(root), build=False)
+
+    assert aim_engine.installed_version(str(root)) == "v2.0.0"
+    prev = tmp_path / "engine.prev" / "joshua_os"
+    assert (prev / ".aim_core" / "mcp_lancedb.py").is_file()
+    assert (prev / "VERSION").read_text(encoding="utf-8").strip() == "v1.0.0"
+
+
+def test_rollback_restores_previous_version(tmp_path):
+    root = tmp_path / "engine"
+    v1 = _fake_engine_source(tmp_path / "v1", version="v1.0.0")
+    v2 = _fake_engine_source(tmp_path / "v2", version="v2.0.0")
+
+    aim_engine.install_engine(str(v1), root=str(root), build=False)
+    aim_engine.install_engine(str(v2), root=str(root), build=False)
+    info = aim_engine.rollback(str(root))
+
+    assert info["version"] == "v1.0.0"
+    assert aim_engine.installed_version(str(root)) == "v1.0.0"
+    assert (root / "joshua_os" / ".aim_core" / "mcp_lancedb.py").is_file()
+    metadata = json.loads((root / "engine.json").read_text(encoding="utf-8"))
+    assert metadata["source"] == "rollback"
+
+
+def test_rollback_without_previous_snapshot_raises(tmp_path):
+    with pytest.raises(RuntimeError, match="No previous engine snapshot"):
+        aim_engine.rollback(str(tmp_path / "engine"))
+
+
+def test_interrupted_sync_preserves_working_engine(tmp_path, monkeypatch):
+    root = tmp_path / "engine"
+    v1 = _fake_engine_source(tmp_path / "v1", version="v1.0.0")
+    v2 = _fake_engine_source(tmp_path / "v2", version="v2.0.0")
+    (v1 / ".aim_core" / "mcp_lancedb.py").write_text("# engine v1\n", encoding="utf-8")
+
+    aim_engine.install_engine(str(v1), root=str(root), build=False)
+    dest_core = root / "joshua_os" / ".aim_core" / "mcp_lancedb.py"
+    assert dest_core.read_text(encoding="utf-8") == "# engine v1\n"
+
+    real_replace = os.replace
+
+    def interrupting_replace(src, dst):
+        if ".staging-" in str(src) and str(dst).replace(os.sep, "/").endswith(".aim_core"):
+            raise OSError("simulated disk full during swap")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(aim_engine.os, "replace", interrupting_replace)
+    with pytest.raises(OSError, match="simulated disk full"):
+        aim_engine.install_engine(str(v2), root=str(root), build=False)
+
+    assert aim_engine.installed_version(str(root)) == "v1.0.0"
+    assert dest_core.read_text(encoding="utf-8") == "# engine v1\n"
+    assert not list(root.glob(".staging-*")), "staging dirs must be cleaned up"
+
+
+def test_verify_imports_reports_missing_venv(tmp_path):
+    ok, detail = aim_engine.verify_imports(str(tmp_path / "no-engine"))
+    assert ok is False
+    assert "venv" in detail.lower()
+
+
+def test_failed_import_verification_restores_previous_engine(tmp_path):
+    root = tmp_path / "engine"
+    v1 = _fake_engine_source(tmp_path / "v1", version="v1.0.0")
+    v2 = _fake_engine_source(tmp_path / "v2", version="v2.0.0")
+    (v1 / ".aim_core" / "mcp_lancedb.py").write_text("# engine v1\n", encoding="utf-8")
+
+    aim_engine.install_engine(str(v1), root=str(root), build=False)
+
+    venv_bin = root / "joshua_os" / "venv" / ("Scripts" if os.name == "nt" else "bin")
+    venv_bin.mkdir(parents=True, exist_ok=True)
+    fake_py = venv_bin / ("python.exe" if os.name == "nt" else "python3")
+    if os.name == "nt":
+        fake_py.write_text("exit 1\n", encoding="utf-8")
+    else:
+        fake_py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        fake_py.chmod(0o755)
+
+    with pytest.raises(RuntimeError, match="failed import verification"):
+        aim_engine.install_engine(str(v2), root=str(root), build=False)
+
+    assert aim_engine.installed_version(str(root)) == "v1.0.0"
+    assert (root / "joshua_os" / ".aim_core" / "mcp_lancedb.py").read_text(encoding="utf-8") == "# engine v1\n"
