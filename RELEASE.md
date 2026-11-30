@@ -16,7 +16,7 @@ Semantic Versioning `MAJOR.MINOR.PATCH`:
 - **MINOR** — backward-compatible features.
 - **PATCH** — backward-compatible fixes.
 
-Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the current lineage is `v1.0.0` → `v1.1.x` → `v1.2.1`.
+Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the current lineage is `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0`.
 
 **Why `v1.8.0`:** the first public PyPI release intentionally leaps from `v1.2.1` to `v1.8.0` so the published package is numerically above every legacy tag (`v1.7.0` included). This is a **MINOR** (backward-compatible feature) release, not a breaking one; the jump is a naming/ordering decision, recorded in `CHANGELOG.md` under `v1.8.0`. Do not reuse or lower a published version.
 

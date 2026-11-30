@@ -19,8 +19,8 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
   * *Usage:* Executes Two-Tier Hybrid Search (LanceDB vectors + Tantivy BM25 FTS + RRF reranking) across `joshua_os/memory_lance` and mounted `.parquet` cartridges.
 * **`aim map`**
   * *Usage:* Prints the Knowledge Map of indexed sources and mounted cartridges.
-* **`aim index [--dir <path>]`**
-  * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors for unchanged chunks.
+* **`aim index [--dir <path>] [--allow-lexical-only]`**
+  * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors for unchanged chunks. Offline runs **refuse to write zero-vector fragments and exit `1`**; pass `--allow-lexical-only` for intentional FTS-only indexing (#156).
 
 ## 3. Checkpoints, Handoffs & Session Notebook
 * **`aim-memory-wiki` (Skill — Mid-Session "Save Game")**
@@ -36,4 +36,25 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
 * **`aim bake <directory_path> <output.parquet>`**: Compiles supported docs/code files into a `.parquet` ROM cartridge (requires local Ollama).
 * **`aim jack-in <file.parquet>` / `aim unplug <keyword>` / `aim exchange list`**: Mounts, unmounts, or lists zero-copy `.parquet` cartridges in `joshua_os/archive/cartridges/`.
 * **`aim update [--ref <tag|branch>] [--source <dir>] [--skip-deps]`**: Updates `joshua_os/` from the latest pinned GitHub release (with Zip-Slip path validation) while preserving `AGENTS.md`, `TOOLS.md`, `memory-wiki/`, and `CONFIG.json`.
-* **`aim doctor` / `aim health` / `aim clean` / `aim purge [--yes]` / `aim uninstall [--yes] [--purge-memory]`**: Environment diagnostics, rolling archive + LanceDB compaction, `joshua_os/` memory reset, and host-safe uninstallation.
+* **`aim doctor [--fix] [--strict] [--timeout SEC]`**: Environment diagnostics (including an embedding-provider connectivity probe); `--fix` repairs venv shebangs/mailbox, and `--strict` uses CI-grade exit codes (#173).
+* **`aim health` / `aim clean [--immediate]` / `aim purge [--yes]` / `aim uninstall [--yes] [--purge-memory]`**: Rolling archive + LanceDB compaction (`optimize()` lives here, not in the index hot path), `joshua_os/` memory reset, and host-safe uninstallation.
+
+## 5. Shared Engine, Workspace & Automation
+* **`aim engine status | sync | install | update | rollback [--engine-root <dir>] [--force] [--skip-deps]`**
+  * *Usage:* Manages the single shared MCP engine at `~/.aim/engine` (override `AIM_ENGINE_ROOT`). `sync` stages code into a temp dir and swaps it with `os.replace`, archives the prior engine at `~/.aim/engine.prev`, and verifies `lancedb`/`tantivy`/`fastmcp` imports; `rollback` restores the `engine.prev` snapshot (#141, #150). Register the engine path, never a project-local `mcp_lancedb.py`.
+* **`aim init`**
+  * *Usage:* Initializes/configures a workspace (AGENTS.md template, Antigravity hooks, multi-harness MCP registration).
+* **`aim status` / `aim core-memory` / `aim config` (`tui`)**
+  * *Usage:* Print the current operational pulse (`CURRENT_PULSE.md`), open `joshua_os/continuity/CORE_MEMORY.md` in `$EDITOR`, or launch the interactive TUI cockpit.
+* **`aim audit [--n N]` / `aim recall "<query>"`**
+  * *Usage:* LLM synthesis of recent sessions (`audit` morning report) or historical recall (`recall`); both exit `1` when the reasoning provider is unconfigured (#137).
+* **`aim delegate "<instruction>" --files <f1> <f2> ...`**
+  * *Usage:* Spawns parallel sub-agent file analysis via `aim_delegate.py`.
+* **`aim handoff` / `aim pulse` / `aim handoff-vnext [handoff|blackbox-cron|e2e-staged]`**
+  * *Usage:* Generates the continuity pulse, or runs the structured Handoff vNext pipelines.
+* **`aim merge-batch` / `aim prune-remote --confirm [--include-local]`**
+  * *Usage:* Batch-merge fix branches, or garbage-collect stale `fix/*` / `archive-*` branches (add `--include-local` to prune local refs too).
+* **`aim project <subcommand>`**
+  * *Usage:* Alias of `aim projects` (GitHub Projects Kanban).
+* **`aim-joshua-mcp` (PyPI console script, #159)**
+  * *Usage:* Starts the `search_lancedb` MCP server over stdio. Install with `pip install aim-joshua` or run on demand with `uvx --from aim-joshua aim-joshua-mcp`; the `aim` console script is also installed by the same package.

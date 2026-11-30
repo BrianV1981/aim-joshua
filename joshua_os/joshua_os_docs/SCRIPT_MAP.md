@@ -1,4 +1,4 @@
-# The Codebase Map (`joshua_os/` — v1.1.3)
+# The Codebase Map (`joshua_os/` — v1.8.0)
 
 This document maps every active Python module and hook in `joshua_os/`. Use it to locate exact implementation boundaries before modifying engine behavior.
 
@@ -6,10 +6,11 @@ This document maps every active Python module and hook in `joshua_os/`. Use it t
 
 ## 1. Core Storage, Retrieval & Configuration (`joshua_os/.aim_core/`)
 * **`config_utils.py`**: Portable `CONFIG.json` loader (`joshua_os/.aim_core/CONFIG.json`), atomic relocation-only config persistence, Antigravity 2.0 + legacy path resolution, and cross-platform venv Python discovery.
-* **`lance_backend.py`**: PyArrow/LanceDB table wrapper (`memory_lance`), cross-platform file write lock (`fcntl`/`msvcrt`), SQL literal quoting, `EntityIntersectionReranker` (Reciprocal Rank Fusion), and safe version compaction.
+* **`lance_backend.py`**: PyArrow/LanceDB table wrapper (`memory_lance`), cross-platform `.lance.lock` write lock (`fcntl`/`msvcrt`), SQL literal quoting, `EntityIntersectionReranker` (Reciprocal Rank Fusion), incremental delete+add `upsert_fragments()` with stable `fragment_id` reuse (projected-column reads; no hot-path `optimize()`), and reader-safe version compaction in `compact()` (#154).
 * **`retriever.py`**: Two-Tier Hybrid RAG search engine combining LanceDB (`memory_lance` + optional umbrella fallback) with zero-copy mounted `.parquet` cartridges and N-1/N+1 sandwich context expansion.
-* **`mcp_lancedb.py`**: FastMCP server exposing `search_lancedb` over stdio with dynamic workspace root resolution and zero global path mutation.
-* **`bootstrap_brain.py`**: Incremental foundation/wiki indexer (`AGENTS.md`, `joshua_os_docs/`, `memory-wiki/`) with SHA-256 chunk vector caching so offline runs preserve existing 768-dim embeddings.
+* **`mcp_lancedb.py`**: FastMCP server exposing `search_lancedb` over stdio with dynamic workspace root resolution and zero global path mutation (`AIM_MEMORY_DB` / `AIM_UMBRELLA_SCAN` escape hatches).
+* **`aim_engine.py`**: Shared MCP engine manager (`~/.aim/engine`, override `AIM_ENGINE_ROOT`) — staged temp-dir → `os.replace` sync, `engine.prev` snapshots, `aim engine status|sync|rollback`, downgrade guard, and post-sync `lancedb`/`tantivy`/`fastmcp` import verification (#141, #150).
+* **`bootstrap_brain.py`**: Incremental foundation/wiki indexer (`AGENTS.md`, `joshua_os_docs/`, `memory-wiki/`) with SHA-256 chunk vector caching; offline runs preserve existing 768-dim vectors and refuse to write zero-vector fragments (`--allow-lexical-only` opt-in, #156).
 * **`reasoning_utils.py`**: Multi-provider LLM client (Antigravity headless, Anthropic, OpenAI/OpenRouter, Ollama, Codex) configured via `CONFIG.json` and OS keyring.
 
 ---
