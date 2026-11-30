@@ -330,3 +330,9 @@
 - Operator configured the PyPI **pending Trusted Publisher** (`aim-joshua`, owner `BrianV1981`, repo `aim-joshua`, workflow `release.yml`, environment `pypi`); created the GitHub `pypi` environment. Pushed annotated tag `v1.8.0`; workflow run `46328834251` went build → `twine check` → PyPI Trusted Publishing → GitHub Release, all green.
 - Verified live: PyPI JSON reports `1.8.0` with `aim_joshua-1.8.0-py3-none-any.whl` + `aim_joshua-1.8.0.tar.gz`; clean-venv `pip install aim-joshua==1.8.0` creates `aim`/`aim-joshua-mcp` (`aim --help` rc=0); `uvx --from aim-joshua aim-joshua-mcp` fetched from PyPI and started on stdio (rc=0); GitHub Release https://github.com/BrianV1981/aim-joshua/releases/tag/v1.8.0.
 - Closed issue `#159` (board Done). Updated `HANDOFF.md` and `pages/operations.md`.
+
+---
+
+## [2026-11-30] ingest | Sync joshua_os_docs Manuals to v1.8.0 + Docs-Sync Guard (#184)
+- Audited source-of-truth code ↔ docs before propagating to `aim-ld-joshua`: version parity was clean, AGENTS==default_AGENTS, and no documented command was missing, but `joshua_os/joshua_os_docs/` still claimed **v1.1.3** and omitted #150/#154/#156/#173/#159; `SCRIPT_MAP` lacked `aim_engine.py`; `LANCEDB_INGESTION_PROTOCOL` wrongly described zero-vector offline fallback, hot-path `optimize()`, `.aim_write.lock`, and a nonexistent `delete_by_session_ids`.
+- Synced manuals to `v1.8.0`: engine `status|sync|rollback` + `engine.prev`, incremental delete+add upsert (optimize only in `aim clean`), offline fail-closed `--allow-lexical-only`, `doctor --fix/--strict`, PyPI/`aim-joshua-mcp`, full CLI command reference; added `aim_engine.py` to `SCRIPT_MAP`. Added `tests/test_docs_sync.py` (version stamps, no stale pre-1.8 refs, SCRIPT_MAP module coverage, CLI command coverage). Dual-OS smoke + gitleaks green; issue `#184` closed, board Done.
