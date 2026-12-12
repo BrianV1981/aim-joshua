@@ -8,7 +8,7 @@
 ## [2026-11-28] ingest | Side Project `flow-creator` Spun Up, Moved Out & Handed Off
 
 - Built a local side project `flow-creator` (Google Flow image automation for Episode #07 Part 1C) during this session; mapped the Flow hierarchy/controls/downloads and validated x4 + 4K generation.
-- Moved it out of the kernel workspace to `/home/kingb/aim-agents/flow-creator`, with its own `HANDOFF.md` and `memory-wiki/`; `aim-joshua/workspace/` left empty and `main` clean.
+- Moved it out of the kernel workspace to `~/aim-agents/flow-creator`, with its own `HANDOFF.md` and `memory-wiki/`; `aim-joshua/workspace/` left empty and `main` clean.
 - Side-project blocker (not kernel): Flow returned `Failed — unusual activity`; generation paused for cooldown. Do not recreate this project under `aim-joshua/workspace/`.
 
 ## [2026-11-28] ingest | Epic `#142` P0s: Zero-Vector Guard (`#156`) + Doctor Embedding Probe (`#173`)
@@ -348,7 +348,13 @@
 
 ## [2026-12-01] ingest | Complete #181 Remaining Local/Public A-Mail Follow-ups (#182, aim-youtube#23, aim-gbp#1)
 - Finished the last open `#181` comms migrations. All remaining items replaced deprecated `aim-communicate` / `tmux_send.sh` / `aim-chalkboard` / raw `tmux send-keys` (incl. Escape-before-Enter) guidance with the A-Mail §8c protocol: `amail send --from <me> --to <target> --reply-to <me> --operator-approved`, bounded `max_hops=1`, and the `check/inbox/read/ack` turn-boundary loop.
-- **#182 (local-only specialist desks, committed on their local `main`, no remote):** `aim-ayrianna-content` `bf04cd4` (AGENTS/TOOLS + `scripts/run_content_drip_pipeline.sh` `notify_session` → `amail send`, `TMUX_SEND` removed); `aim-ld-content` `4b533bc` (AGENTS + dated dispatch record); `aim-permits` `8f3e6c6` (AGENTS; Detached-Execution tmux mandate kept — unrelated); `aim-skorbane-content` `f68808c` (AGENTS/TOOLS + `scripts/drip_next_article.sh` → `amail send`); `aim-tbsoftwash-content` `5faafc1` (AGENTS + `scripts/drip_next_article.sh` → `amail send`; local untracked `.gemini/skills/aim-mega-article/SKILL.md` copy updated on disk). `aim-tester` had no active refs (vendored only).
+- **#182 (5 local-only specialist desks, committed on their local `main`, no remote):** commits `bf04cd4`, `4b533bc`, `8f3e6c6`, `f68808c`, `5faafc1` — AGENTS/TOOLS + cron/drip scripts (`run_content_drip_pipeline.sh`, `drip_next_article.sh`) now send via `amail`, with `TMUX_SEND` removed; detached-Execution tmux mandate kept where unrelated. A sixth desk had no active refs (vendored only).
 - **aim-youtube#23:** PR `#24` merged (`5fee5bb`). README footer → `aim-mailbox`/A-Mail (mirrors aim-google#22); AGENTS.md tmux guidance → §8c; local ignored `aim-communicate.md` retired with a deprecation banner.
 - **aim-gbp#1:** PR `#2` merged (`f354b56`). AGENTS.md `Gemini Added Memories` comms block → §8c.
 - DND-protected live vertical and `aim-auditor` untouched. `bash -n` clean on all edited scripts; active (non-archive/memory-wiki/HANDOFF/vendored) legacy grep returns zero hits. Auditor inbox empty; `#181` still awaits its E2E certification.
+
+## [2026-12-12] ingest | Session Resumed After External `baseball-mmo` Tangent; Kernel Unchanged
+- No `aim-joshua` commits since `94e9904f` (2026-11-30, `v1.8.0`); working tree clean; `120` tests collected; shared engine `v1.8.0`. The `baseball-mmo` work lives at `~/baseball-mmo` and is external; no kernel changes.
+- `#181` remains open only for `aim-auditor` E2E certification (thread `thr_8833d4ec85eb`); inbox empty; the auditor pane reports standing by / running its own handoff. Do not close the epic on the self-report alone.
+- Next: `#183` (Windows `aim.cmd` env + Unicode search), `#144` fail-closed updater, `#170` `aim demo`, `#168` LoCoMo publication; `#143` remains approval-gated.
+- Doctor warns Ollama embeddings are unreachable; semantic search is lexical-only and `./aim index` is fail-closed (`#156`). Restart embeddings before re-indexing.
