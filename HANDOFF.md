@@ -1,6 +1,6 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2026-12-12T07:18:49Z
+> **Updated:** 2026-12-13T05:49:56Z
 > **Updated by:** OpenCode (deepseek-flash, session `ses_dedc690adffetv1kmeP4M0FvVV`)
 > **Priority Mission:** AWAIT AUDITOR E2E (`#181`); `#183` Windows launcher bug open; next `#144`/`#170`/`#168`; `#143` approval-gated. `v1.8.0` on PyPI, shared engine `v1.8.0`, 120 tests.
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
