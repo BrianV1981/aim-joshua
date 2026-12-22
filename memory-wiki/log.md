@@ -1,7 +1,7 @@
 ## [2026-11-28] ingest | Windows 11 Deepseek Host Verified on Shared MCP Engine
 
-- Verified the Windows 11 deepseek-harness host: Antigravity (`~/.gemini/config/mcp_config.json`), Codex (`~/.codex/config.toml`), Claude (`~/.claude.json`), and OpenCode (`~/.config/opencode/opencode.json`) all register `search_lancedb` against the shared engine `C:\Users\kingb\.aim\engine` (`v1.2.1`).
-- The old `C:\joshua\joshua_os\...` entry survives only in `.gemini/config/mcp_config.json.pre-aim.bak`; `C:\joshua` / `philosophers-after-dark` remain only in Antigravity `trustedWorkspaces` (workspace trust, not MCP registration).
+- Verified the Windows 11 deepseek-harness host: Antigravity (`~/.gemini/config/mcp_config.json`), Codex (`~/.codex/config.toml`), Claude (`~/.claude.json`), and OpenCode (`~/.config/opencode/opencode.json`) all register `search_lancedb` against the shared engine `%USERPROFILE%\.aim\engine` (`v1.2.1`).
+- The legacy Windows engine entry survives only in `.gemini/config/mcp_config.json.pre-aim.bak`; legacy workspace entries remain only in Antigravity `trustedWorkspaces` (workspace trust, not MCP registration).
 - No config changes required; restart the harnesses and confirm per-project `DB:` provenance. Per-project CLI parity still needs `.\aim.cmd update`.
 - A-Mail fleet-update approach discussed; no messages dispatched (operator approval required).
 
@@ -334,14 +334,14 @@
 ---
 
 ## [2026-11-30] ingest | Sync joshua_os_docs Manuals to v1.8.0 + Docs-Sync Guard (#184)
-- Audited source-of-truth code ↔ docs before propagating to the private LeadDeeds vessel DNA: version parity was clean, AGENTS==default_AGENTS, and no documented command was missing, but `joshua_os/joshua_os_docs/` still claimed **v1.1.3** and omitted #150/#154/#156/#173/#159; `SCRIPT_MAP` lacked `aim_engine.py`; `LANCEDB_INGESTION_PROTOCOL` wrongly described zero-vector offline fallback, hot-path `optimize()`, `.aim_write.lock`, and a nonexistent `delete_by_session_ids`.
+- Audited source-of-truth code ↔ docs before propagating to the private vessel DNA: version parity was clean, AGENTS==default_AGENTS, and no documented command was missing, but `joshua_os/joshua_os_docs/` still claimed **v1.1.3** and omitted #150/#154/#156/#173/#159; `SCRIPT_MAP` lacked `aim_engine.py`; `LANCEDB_INGESTION_PROTOCOL` wrongly described zero-vector offline fallback, hot-path `optimize()`, `.aim_write.lock`, and a nonexistent `delete_by_session_ids`.
 - Synced manuals to `v1.8.0`: engine `status|sync|rollback` + `engine.prev`, incremental delete+add upsert (optimize only in `aim clean`), offline fail-closed `--allow-lexical-only`, `doctor --fix/--strict`, PyPI/`aim-joshua-mcp`, full CLI command reference; added `aim_engine.py` to `SCRIPT_MAP`. Added `tests/test_docs_sync.py` (version stamps, no stale pre-1.8 refs, SCRIPT_MAP module coverage, CLI command coverage). Dual-OS smoke + gitleaks green; issue `#184` closed, board Done.
 
 ---
 
-## [2026-11-30] ingest | Fleet Engine Parity v1.8.0 & LeadDeeds Vessel Docs Overlay
-- **Private LeadDeeds business node:** engine `v1.1.3 → v1.8.0` (one-pass `./aim update --source ~/aim-joshua --skip-deps`); re-indexed `1111` fragments; `./aim doctor`/`health` green; pre-existing business edits untouched (`0` engine changes tracked); the updater's overly broad `workspace/` `.gitignore` addition was reverted.
-- **Private LeadDeeds vessel DNA:** engine `v0.8.2 → v1.8.0` (two-pass). Model clarified: `joshua_os/` is an **updater-managed "soul" and intentionally untracked** (`.gitignore` already excluded it); vendored engine untracked (`e30dc3d`). Per-seat LD tools (`aim_web_search.py`, `aim_email.py`) are **injected by `scaffold_customer_workspace.py`**, not stored in the DNA. Added durable LD docs overlay (`docs/ld_os/LD_VESSEL_OS.md`, `scripts/apply_ld_os_docs.py`, `ld-update.sh`) and rewrote README/SOURCE (`1c8d143`); re-indexed; engineering manuals (GitOps/Projects/Fleet) bannered not-applicable to seats.
+## [2026-11-30] ingest | Fleet Engine Parity v1.8.0 & Private Vessel Docs Overlay
+- **Private commercial vessel business node:** engine `v1.1.3 → v1.8.0` (one-pass `./aim update --source ~/aim-joshua --skip-deps`); re-indexed `1111` fragments; `./aim doctor`/`health` green; pre-existing business edits untouched (`0` engine changes tracked); the updater's overly broad `workspace/` `.gitignore` addition was reverted.
+- **Private vessel DNA:** engine `v0.8.2 → v1.8.0` (two-pass). Model clarified: `joshua_os/` is an **updater-managed "soul" and intentionally untracked** (`.gitignore` already excluded it); vendored engine untracked (`e30dc3d`). Per-seat tools (`aim_web_search.py`, `aim_email.py`) are **injected by the downstream scaffolder**, not stored in the DNA. Added durable docs overlay (vessel overlay doc, overlay applier script, update wrapper) and rewrote README/SOURCE (`1c8d143`); re-indexed; engineering manuals (GitOps/Projects/Fleet) bannered not-applicable to seats.
 - Kernel unaffected; PyPI `aim-joshua` `1.8.0` live. Embeddings were offline at closeout, so `./aim index` was skipped (fail-closed `#156`). Pre-update vessel backups remain in `/tmp`.
 
 ---
