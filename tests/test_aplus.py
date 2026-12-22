@@ -10,7 +10,7 @@ AIM_BIN = os.path.abspath("aim.cmd" if os.name == "nt" else "./aim")
 
 
 def _aim(*args):
-    return subprocess.run([AIM_BIN, *args], capture_output=True, text=True)
+    return subprocess.run([AIM_BIN, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def _json_from_stdout(stdout: str):
