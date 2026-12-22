@@ -180,15 +180,43 @@ def test_issue_128_zero_posix_slash_loops_zero_aim_ld_and_zero_host_paths():
         assert "!= '/'" not in src and '!= "/"' not in src, f"POSIX-only root loop in {py_path}"
 
     res_ld = subprocess.run(
-        ["git", "grep", "-n", "aim-ld", "--", ":!tests/test_v1_1_2_remediation.py", ":!CHANGELOG.md"],
+        ["git", "grep", "-n", "-i", "aim-ld", "--", ":!tests/test_v1_1_2_remediation.py", ":!CHANGELOG.md"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
     )
     assert res_ld.stdout.strip() == "", f"Private repo reference 'aim-ld' leaked:\n{res_ld.stdout}"
 
+    res_brands = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "-i",
+            "-E",
+            r"(Users\\kingb|/mnt/c/Users/kingb|C:\\joshua|leaddeed|tbsoftwash|skorbane|ayrianna|ld_os|apply_ld_os_docs|scaffold_customer_workspace|philosophers-after-dark)",
+            "--",
+            ":!tests/test_v1_1_2_remediation.py",
+            ":!CHANGELOG.md",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert res_brands.stdout.strip() == "", f"Private host path or brand token leaked:\n{res_brands.stdout}"
+
     res_host = subprocess.run(
-        ["git", "grep", "-n", "/home/kingb", "--", "joshua_os/", "README.md", "CONTRIBUTING.md", "AGENTS.md", "TOOLS.md"],
+        [
+            "git",
+            "grep",
+            "-n",
+            "-i",
+            "/home/kingb",
+            "--",
+            ":!tests/test_v1_1_2_remediation.py",
+            ":!tests/test_cli.py",
+            ":!CHANGELOG.md",
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

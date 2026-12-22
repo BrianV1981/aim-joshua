@@ -1544,7 +1544,20 @@ COMMAND_HANDLERS = {
 }
 
 
+def _ensure_utf8_stdio() -> None:
+    """Prevent UnicodeEncodeError on Windows cp1252 consoles and pipes."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main():
+    _ensure_utf8_stdio()
     ensure_hooks_mapped()
     parser = build_parser()
 

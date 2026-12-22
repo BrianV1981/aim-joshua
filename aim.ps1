@@ -4,6 +4,12 @@ $ROOT = Split-Path -Parent $MyInvocation.MyCommand.Definition
 if (-not $env:NODE_OPTIONS) {
     $env:NODE_OPTIONS = "--max-old-space-size=8192"
 }
+if (-not $env:PYTHONUTF8) {
+    $env:PYTHONUTF8 = "1"
+}
+if (-not $env:PYTHONIOENCODING) {
+    $env:PYTHONIOENCODING = "utf-8"
+}
 
 $Candidates = @(
     (Join-Path $ROOT "joshua_os\venv\Scripts\python.exe"),

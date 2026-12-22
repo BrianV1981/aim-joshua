@@ -271,7 +271,20 @@ def perform_search(query, top_k=10, show_context=False, db_path=None):
     return perform_search_internal(query, top_k=top_k, db_path=db_path)
 
 
+def _ensure_utf8_stdio() -> None:
+    """Prevent UnicodeEncodeError on Windows cp1252 consoles and pipes."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main():
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="A.I.M. Autonomous Knowledge Retriever (Native LanceDB/Parquet)")
     parser.add_argument("query", nargs="*", help="The search query")
     parser.add_argument("--full", action="store_true", help="Retrieve full fragments")
