@@ -1,8 +1,8 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2026-12-13T05:49:56Z
-> **Updated by:** OpenCode (deepseek-flash, session `ses_dedc690adffetv1kmeP4M0FvVV`)
-> **Priority Mission:** AWAIT AUDITOR E2E (`#181`); `#183` Windows launcher bug open; next `#144`/`#170`/`#168`; `#143` approval-gated. `v1.8.0` on PyPI, shared engine `v1.8.0`, 120 tests.
+> **Updated:** 2026-12-28T10:15:00Z
+> **Updated by:** Antigravity CLI (session `be838d04-1a1b-49f9-b14f-9f18b59af6f8`)
+> **Priority Mission:** EXECUTE LANCEDB UPGRADE PHASE 2 (`#186` unified `history.db` + `search_lancedb`, `#188` compaction guardrails) → PHASE 3 (`#185` `<50ms` auto-recall hook, `#188` optional HTTP MCP daemon); or next Epic `#142` P0s (`#144`/`#170`/`#168`; `#143` approval-gated). Pass 17 **A+** (`0` open audit findings), `#181`/`#183`/`#177`/`#187` CLOSED, `v1.8.0` on PyPI, shared engine synced, `125+` tests green.
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
 
 ---
@@ -10,6 +10,8 @@
 ## 0. COMPLETED WORK (DO NOT REVISIT)
 | Session | Work | Status |
 |---------|------|--------|
+| be838d04 (Phase 1) | Fleet LanceDB utilization audit (2,750+ sessions → 3.5% AGY / 2% OpenCode / 0% Codex & Claude MCP), codified 3-phase roadmap (`#177`, `#185`–`#188` on Project `#7`), and **shipped Phase 1 (`#177` + `#187`)** @ `eba889d9` (GHA `52272668432` Ubuntu+Windows + `gitleaks` `52272668373` green, `125 passed, 1 skipped`, `0` warnings): `mcp_telemetry.py` (`~/.aim/mcp_calls.jsonl`, SHA-256 query hashing, 5 MB rotation, `AIM_NO_TELEMETRY=1`), `./aim stats [--days/--project/--json]`, `recall_memory` MCP alias, `DB:`/`Chunks:`/`Indexed:` freshness + stale-doc `[NOTE]`, docs + `pyproject.toml` synced, `~/.aim/engine` synced, `#177` & `#187` CLOSED. | ✅ SHIPPED |
+| be838d04 (Pass 17 A+) | Remediated all 3 Pass 16 findings (`JOSH-042` redaction + hardened `test_v1_1_2_remediation.py` @ `a9e50b78`/`d11befc5`; `JOSH-043` / `#183` Windows `aim.cmd`/`aim.ps1` UTF-8 env post-`(goto)` + `_ensure_utf8_stdio()` + `test_aplus.py` UTF-8 decode @ `d11befc5`/`18302bb9`, GHA `51196914868` Ubuntu+Windows + `gitleaks` `51196914928` green; `JOSH-044` downstream cron/AGENTS/`aim-coagents` A-Mail cleanup). `aim-auditor` Pass 17 restored **A+** (`0` open findings); **Epic `#181` & `#183` CLOSED**. Also verified zero loss across `aim-wiki.git` + `aim-wiki.wiki.git`, consolidated `aim-knowledge` to single `main` (`89bff25`), updated `aim-ecosystem` (`6955945`), deleted `BrianV1981/aim-wiki`, and scaffolded clean consumer projects `aim-trajectory` & `aim-grammar` (tmux + A-Mail + private GH). | ✅ CERTIFIED A+ |
 | 2026-12-01 #181 follow-ups | Completed the final A-Mail migrations: `#182` (5 local-only desks — commits `bf04cd4`, `4b533bc`, `8f3e6c6`, `f68808c`, `5faafc1`; AGENTS/TOOLS + cron/drip scripts → `amail send`, `bash -n` clean), `aim-youtube#23` (PR `#24`, `5fee5bb`: README footer → `aim-mailbox`, AGENTS → §8c, retired `aim-communicate.md`), `aim-gbp#1` (PR `#2`, `f354b56`: AGENTS → §8c). DND vertical + `aim-auditor` untouched; active legacy grep clean. | ✅ SHIPPED |
 | 2026-11-29 P0s | Epic `#142`: `#150` atomic shared-engine swap (stage temp → `os.replace`, `~/.aim/engine.prev`, import verification, auto-restore, `./aim engine rollback`) + `#154` incremental delete+add upsert (projected-column reads, chunked session deletes, stable id reuse, no hot-path `optimize()`) + `#159` `pyproject.toml` wheel (`aim`, `aim-joshua-mcp`, ~132 KB, clean-venv `pip`/`uvx` verified). `41dc5830`/`9dff6dd4`/`634939b6`, dual-OS smoke + gitleaks green; bench 1k `0.161s→0.020s`, 10k `1.666s→0.065s`, 50k `0.274s`; `#150`/`#154` CLOSED, `#159` open/In-review (PyPI publish deferred). | ✅ SHIPPED |
 | 2026-11-29 release | Version bumped to `v1.8.0` (root `VERSION`, `joshua_os/VERSION`, `pyproject.toml`) with the deliberate-jump rationale documented in `CHANGELOG.md` + `RELEASE.md` (leap above legacy `v1.4.0`–`v1.7.0` pre-reset tags; MINOR, non-breaking). `16f9fa07`, dual-OS smoke + gitleaks green; shared engine synced to `v1.8.0`. | ✅ SHIPPED |
@@ -50,15 +52,19 @@ J.O.S.H.U.A. is the CLI-agnostic OS brain for A.I.M. agents: nested `joshua_os/`
 
 ---
 
-## 2. YOUR MISSION: AWAIT AUDITOR E2E; THEN #183 / #144 / #170
-Repo is clean at `v1.8.0` (`94e9904f`, 2026-11-30); no kernel changes occurred during the external `baseball-mmo` tangent. All Epic `#142` P0s except `#143` are closed, **aim-joshua 1.8.0 is live on PyPI**, and every `#181` A-Mail migration is closed. `#181` stays open only for `aim-auditor` E2E certification (thread `thr_8833d4ec85eb`; inbox empty). Do not start `#143` without explicit Operator approval + a `git bundle` backup.
+## 2. YOUR MISSION: EXECUTE LANCEDB UPGRADE PHASE 2 → PHASE 3 (OR NEXT P0s)
+Repo is clean on `main` (`eba889d9`, `v1.8.0`, Pass 17 **A+** with `0` open audit findings; dual-OS smoke `52272668432` + gitleaks `52272668373` green; `125 passed, 1 skipped`; shared engine `~/.aim/engine` synced). Epic `#181`, `#183`, `#177`, and `#187` are all **CLOSED** & **Done** on Project `#7` (`0` `aim-joshua` items `In Progress`). Phase 1 of the 3-Phase LanceDB Utilization Upgrade is complete. Do not start `#143` without explicit Operator approval + a `git bundle` backup.
 
-### Execution Queue (in order)
-1. **Auditor E2E:** check `aim-mail inbox aim-joshua --state active`; the auditor pane reports standing by / running its own handoff. Fix any finding in the owning repo, re-report, and keep `#181` open until certified.
-2. **`#183` Windows launcher bug:** `aim.cmd` drops env via `(goto)` and `aim search` crashes on Unicode output; reproduced on fresh Windows installs. Best next concrete fleet fix.
-3. **Next unblocked P0s:** `#144` fail-closed updater (S), `#170` `aim demo` (S), `#168` LoCoMo benchmark publication (M).
-4. **`#143`** history purge — approval-gated; `git bundle` backup first.
-5. **Optional:** Windows-host harness restart/parity and private vessel DNA update wrapper (see §9).
+### Execution Queue (3-Phase LanceDB Plan + Remaining P0s)
+1. **Phase 2 — Exclusive Institutional Memory & Compaction Guardrails:**
+   - **`#186` (P1, M):** Unify `<project>/joshua_os/archive/history.db` (past sealed session summaries) + artifacts into `search_lancedb` / `aim search` with `[Session: ...]` provenance, `--no-sessions` toggle, and strict `#141`/`#130` isolation.
+   - **`#188` Part 1 (P2, M):** Fragment-bloat warnings in `heartbeat.py`/`aim_doctor.py` + reader-safe threshold compaction (`immediate=False`, 5-min window) so heavy brains don't accumulate 1,000+ uncompacted files.
+2. **Phase 3 — Automatic Recall & Shared Local Daemon:**
+   - **`#185` (P1, M):** Fast (`<50ms` lexical-first) opt-in prompt-submit `./aim recall-hook` + non-destructive harness hook installer (AGY/Claude/Codex/OpenCode), logging `via="hook"` into `#177` telemetry so utilization lift is directly measurable via `./aim stats`.
+   - **`#188` Part 2 (P2, M):** Optional localhost-only Streamable-HTTP shared MCP daemon (`./aim engine serve`) to consolidate idle per-pane stdio processes (`stdio` remains default).
+3. **Remaining Epic `#142` P0s:** `#144` fail-closed updater (S), `#170` `aim demo` (S), `#168` LoCoMo benchmark publication (M).
+4. **Release / Re-Audit:** After Phase 2/3 or `#144`, bump to `v1.9.0` (root `VERSION` + `joshua_os/VERSION` + `pyproject.toml` + `CHANGELOG.md`), tag `v1.9.0` for PyPI Trusted Publishing, sync `~/.aim/engine`, and run `aim-auditor` delta pass.
+5. **`#143`** history purge — approval-gated; `git bundle` backup first.
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
@@ -70,12 +76,11 @@ Repo is clean at `v1.8.0` (`94e9904f`, 2026-11-30); no kernel changes occurred d
 - **DHH Agentic Philosophy:** The OS now runs on outcome-oriented directives. The Operator supplies the "what/why" (the fuzzy problem), and agents determine the "how" (architecture, routing). The agent acts as an automated gatekeeper during `aim promote`, ensuring TDD and architectural rules are strictly followed before hitting main.
 - **Plain-Text Ascendancy:** J.O.S.H.U.A. relies on the Unix Philosophy. All configs, wikis, and tasks must be CLI-accessible flat files (Markdown, JSON) avoiding opaque GUIs.
 
-- **A-Mail Fleet Rollout (`#181`, all migrations complete):** Kernel + `aim-mailbox#19` + `aim-skill-library#35` + `aim-coagents#20` + public docs landed; `aim-connect#319` (`d84638e`, amail `--driver tmux` Enter-only + Maildir activity feed), `aim-office#33` (`3b2e7d1`, UI relabel), `aim-google#21` (PR `#22`, README footer), `#182` (5 local desks `bf04cd4`/`4b533bc`/`8f3e6c6`/`f68808c`/`5faafc1`), `aim-youtube#23` (PR `#24`), and `aim-gbp#1` (PR `#2`) all CLOSED. Remaining: auditor E2E certification of `#181` only.
-- **OpenCode Skill UX (discovery):** Skills are **not** slash commands. `opencode debug skill` lists IDs; invoke via `@<id>` as plain text, natural language ("use the `aim-handoff` skill"), or a custom `commands/*.md` wrapper. The library's `Slash: /aim-*` text is aspirational; no command files are installed. `handoff_pulse_generator.py` is the `./aim handoff` pulse CLI, **not** the `aim-handoff` skill.
-- **Shared Engine (in sync):** The shared MCP engine is now `v1.8.0`, matching this project; re-run `./aim engine sync` after any version bump. The MCP DB contract is unchanged.
-
-
-- **Current Delta (2026-12-12):** No `aim-joshua` commits since `94e9904f` (2026-11-30). Working tree clean; 120 tests collected; shared engine `v1.8.0`. `#181` E2E remains uncertified and `#183` is open. The `baseball-mmo` tangent lives at `~/baseball-mmo` and is external — no kernel changes.
+- **A-Mail Fleet Rollout (`#181`, CERTIFIED & CLOSED):** Certified **A+** in Pass 17 (`aim-auditor`, `thr_a406fe8502e9`, `0` open findings); all kernel, core, public, and downstream migrations are CLOSED.
+- **LanceDB Retrieval Telemetry & Ergonomics (Phase 1 SHIPPED — `#177`, `#187`):** `mcp_telemetry.py` records privacy-safe JSONL queries (`~/.aim/mcp_calls.jsonl` / `AIM_TELEMETRY_PATH`, SHA-256 query hash, 5 MB `.prev` rotation, `AIM_NO_TELEMETRY=1`) across MCP (`via=mcp`) and CLI (`via=cli`), inspected via `./aim stats [--days N] [--project <name>] [--json]`. `mcp_lancedb.py` exposes both `search_lancedb` and `recall_memory` with LLM-oriented descriptions, `DB: ... | Chunks: N | Indexed: <age>` provenance, and a stale-doc `[NOTE]` when `memory-wiki/` or `HANDOFF.md` is newer than `memory_lance/` by >5 minutes.
+- **Windows Launcher UTF-8 (`#183` CLOSED):** `aim.cmd` adds `chcp 65001 >nul` and sets `NODE_OPTIONS`/`PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8` **after** `(goto) 2>nul &` (preserving `#135` `uninstall --yes` self-delete safety); `aim.ps1` sets UTF-8 defaults; `aim_cli.py` and `retriever.py` enforce `_ensure_utf8_stdio()`.
+- **Shared Engine (in sync):** `~/.aim/engine` (`v1.8.0`) was force-synced after `eba889d9` so it already carries `mcp_telemetry.py` and the upgraded `mcp_lancedb.py`; restart live agent panes to pick up the new MCP process.
+- **Current Delta (2026-12-28):** Clean `main` @ `eba889d9`; `125 passed, 1 skipped` locally (`-W error::DeprecationWarning`); dual-OS CI `52272668432` + gitleaks `52272668373` green; `0` stale remote/local branches; `0` `aim-joshua` issues `In Progress`.
 
 ---
 
@@ -105,8 +110,10 @@ Follow strict GitOps workflow for any future tasks:
 - **Live MCP Reader-Safe Indexing & Unmocked CLI Gate:** Never run `./aim clean --immediate` on live consumer workspaces while sibling agent sessions hold open `mcp_lancedb.py` stdio readers (use `./aim index`, which retains 5 minutes of manifests safely). All new CLI entrypoints must include real unmocked subprocess Pytest tests (mocking `subprocess.run` previously masked `health`/`clean` defects in Pass 13). **Current fleet inventory (2026-11-26):** `42` project roots carry `joshua_os/.aim_core` — `22` on `v1.1.3`, `14` on `v0.8.2` (mostly `aim-connect/agent_workspaces/*` session nodes), `1` on `v1.8.0` (this repo) and `2` on `v1.1.4`, `2` on `v1.0.7`, and `1` on `v1.0.8` (plus inactive `aim-cron-dashboard.bak`). The shared MCP engine (`~/.aim/engine`, `v1.8.0`) serves every project's own DB regardless of that project's engine version; per-project `./aim update` is still required for CLI/GitOps parity. Separately, `build_engine_venv()` (`repair_venv_shebangs()`) automatically heals stale POSIX `venv/bin` shebangs after directory moves. **Shared MCP engine (`#141`):** the server code lives once at `~/.aim/engine` (override `AIM_ENGINE_ROOT`); never register a project-local `mcp_lancedb.py` path or reintroduce an engine/other-project DB fallback. `./aim engine status|sync` manages it, `AIM_MEMORY_DB` is the only explicit DB override, and `AIM_UMBRELLA_SCAN=1` is the only cross-project read (opt-in, read-only).
 
 - **OpenCode Skills ≠ Slash Commands:** The TUI `/` menu lists commands, not skills. Use `opencode debug skill` to list IDs, then `@<id>` (plain text, do not pick a `.py`/`.md` file from the picker) or ask by name. `handoff_pulse_generator.py` is the `./aim handoff` pulse generator, not the `aim-handoff` skill. Slash wrappers are a pending UX fix.
-- **A-Mail E2E Pending Auditor Sign-off:** Scoped code migrations are CLOSED and green, but `#181` stays open until `aim-auditor` certifies the E2E pass. Do not close the epic on the strength of the self-report alone.
-- **Shared Engine Sync (`#150`):** `~/.aim/engine` is `v1.8.0` (matches repo) and synced with the atomic swap code; re-run `./aim engine sync` after any version bump. Syncs stage into a temp dir, `os.replace` the code (never `rmtree` in place), archive the prior engine at `~/.aim/engine.prev`, and verify `lancedb`/`tantivy`/`fastmcp` imports before success; `./aim engine rollback` restores the snapshot. Do not register project-local `mcp_lancedb.py` paths. Note the shared engine serves MCP retrieval only; `aim index` upserts run from each project's own `joshua_os/.aim_core`.
+- **Public Repo Redaction Gate (`JOSH-042`):** `tests/test_v1_1_2_remediation.py` enforces case-insensitive zero-leak checks across ALL tracked files (excl. `CHANGELOG.md`) for POSIX/Windows host paths and private vessel/brand tokens. Never write private project names or raw host user paths into `HANDOFF.md`, `memory-wiki/`, or public GitHub issues.
+- **Windows `aim.cmd` Self-Delete Guard (`#135` / `#183`):** Never remove `(goto) 2>nul &` from `aim.cmd` — it closes the batch handle so `aim.cmd uninstall --yes` succeeds on Windows. Keep env assignments (`NODE_OPTIONS`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`) *after* `(goto) 2>nul &` so implicit `endlocal` does not wipe them.
+- **Telemetry Test Isolation (`#177`):** `tests/conftest.py` isolates both `AIM_ENGINE_ROOT` and `AIM_TELEMETRY_PATH` per pytest session; never let unit tests write to `~/.aim/mcp_calls.jsonl` or log raw query text by default.
+- **Shared Engine Sync (`#150`):** `~/.aim/engine` is `v1.8.0` and synced @ `eba889d9` (`mcp_telemetry.py` + `mcp_lancedb.py` live). Re-run `./aim engine sync --force --skip-deps` (or `./aim engine sync` after a version bump) whenever modifying `.aim_core/` MCP modules. Syncs stage into a temp dir, `os.replace` the code (never `rmtree` in place), archive the prior engine at `~/.aim/engine.prev`, and verify `lancedb`/`tantivy`/`fastmcp` imports before success; `./aim engine rollback` restores the snapshot. Do not register project-local `mcp_lancedb.py` paths. Note the shared engine serves MCP retrieval only; `aim index` upserts run from each project's own `joshua_os/.aim_core`.
 - **PyPI Publishing Is Live (`#159`):** `aim-joshua` 1.8.0 is published through GitHub Actions Trusted Publishing (`release.yml`, environment `pypi`). Release flow: bump `VERSION` + `joshua_os/VERSION` + `pyproject.toml`, update `CHANGELOG.md`, tag `vX.Y.Z`, push the tag. Do not hand-run `twine upload`. The wheel is a ~132 KB flat-module package (`aim`, `aim-joshua-mcp`); `aim` from a wheel still expects a project containing `joshua_os/.aim_core`.
 - **Offline Index Is Fail-Closed Now (`#156`):** `./aim index` refuses to write zero-vector fragments when embeddings are offline and exits `1`; pass `--allow-lexical-only` only when FTS-only retrieval is acceptable. Do not "fix" the new error by disabling the guard. Re-index online (or with the opt-in) to heal the pre-existing ~19 zero-norm fragments.
 - **Vessel Engine Model (private vessel DNA/template, #184):** the private vessel is a downstream **DNA/template** (three verticals). Its `joshua_os/` is an **updater-managed "soul" and intentionally untracked**; refresh with its update wrapper (`./aim update --source ~/aim-joshua --skip-deps` → overlay applier → `./aim index`). Never blind-merge upstream into the protected overlays (`AGENTS.md`, `README.md`, `SOURCE.md`, `VESSEL.md`, `opencode.jsonc`, `VERSION`/`CHANGELOG.md`, `templates/`, overlay docs). Per-seat tools (`aim_web_search.py`, `aim_email.py`) are injected by the downstream scaffolder, not stored in the DNA.
@@ -120,10 +127,10 @@ Follow strict GitOps workflow for any future tasks:
 - `~/aim-joshua/aim`, `~/aim-joshua/aim.ps1`, `~/aim-joshua/aim.cmd` (Cross-Platform Launchers)
 - `~/aim-joshua/memory-wiki/`
 - `~/aim-joshua/joshua_os/.aim_core/bootstrap_install.py` & `register_mcp.py`
-- `~/aim-joshua/joshua_os/.aim_core/mcp_lancedb.py`
+- `~/aim-joshua/joshua_os/.aim_core/mcp_lancedb.py` & `mcp_telemetry.py` (`#177`, `#187`)
 - `~/aim-joshua/joshua_os/.aim_core/retriever.py` & `reasoning_utils.py`
-- `~/aim-joshua/artifacts/AUDIT_ROADMAP_2026-11-26.md` (Epic `#142` audit packet: 37 tickets, evidence, sequencing, auditor prompt)
-- `~/aim-joshua/tests/` (`v1.8.0` dual-OS Pytest suite incl. `test_shared_engine.py`, `test_issue_154_incremental_upsert.py`, `test_packaging.py`; `0` warnings under `-W error::DeprecationWarning`)
+- `~/aim-joshua/artifacts/AUDIT_ROADMAP_2026-11-26.md` (Epic `#142` audit packet)
+- `~/aim-joshua/tests/` (`v1.8.0` dual-OS Pytest suite, `125+` tests incl. `test_issue_177_187_telemetry_and_ergonomics.py`, `test_issue_183_windows_launcher.py`, `test_shared_engine.py`, `test_issue_154_incremental_upsert.py`, `test_packaging.py`; `0` warnings under `-W error::DeprecationWarning`)
 - `~/aim-joshua/pyproject.toml` (wheel: `aim` + `aim-joshua-mcp` console scripts) & `~/aim-joshua/artifacts/bench_issue_154.py`
 - `~/aim-joshua/joshua_os/.aim_core/aim_cli.py` & `aim_projects.py` (CLI Router & Multi-Repo Kanban GitOps)
 - `~/.config/opencode/skills/` (global skill symlinks) + `~/aim-skill-library/vessels/opencode/manifest.txt`
@@ -132,7 +139,7 @@ Follow strict GitOps workflow for any future tasks:
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-Upstream `aim-joshua` is clean on `main` (`v1.8.0`; dual-OS smoke + gitleaks green) and the shared MCP engine is synced to `v1.8.0` (atomic sync + `engine.prev` rollback verified). A-Mail (`amail` / `aim-mail`, `aim-mailbox` `v0.3.0`) is the sole transport (`AGENTS.md` §8c); **all migrations are CLOSED** — `aim-connect#319`, `aim-office#33`, `aim-google#21`, `#182` (5 local desks), `aim-youtube#23` (PR `#24`), and `aim-gbp#1` (PR `#2`). `aim-auditor` holds the E2E pass on thread `thr_8833d4ec85eb`. Epic `#142` P0s `#150`, `#154`, `#156`, `#159`, `#173` are shipped/closed, with `aim-joshua` **1.8.0 now live on PyPI** (`pip install aim-joshua`, `uvx --from aim-joshua aim-joshua-mcp`) and a GitHub Release `v1.8.0`; `#143` remains approval-gated. Fleet parity: the private commercial vessel business node and its vessel DNA both run engine `v1.8.0`; the vessel DNA uses the untracked updater-managed soul + tracked docs overlay. Separately, the `flow-creator` Google Flow automation project was moved to `~/aim-agents/flow-creator` and is external to this kernel. The external `baseball-mmo` tangent made no kernel changes; `#183` is the next concrete fix, and `aim-auditor` still holds the `#181` E2E pass (`thr_8833d4ec85eb`).
+Upstream `aim-joshua` is clean on `main` (`eba889d9`, `v1.8.0` live on PyPI, Pass 17 **A+** with `0` open audit findings; dual-OS smoke + gitleaks green; `125 passed, 1 skipped`) and `~/.aim/engine` is synced. Epic `#181` (A-Mail rollout) and `#183` (Windows UTF-8 launcher) are CLOSED. Phase 1 of the 3-Phase LanceDB Utilization Upgrade (`#177` telemetry/`aim stats` + `#187` `recall_memory` alias & freshness provenance) is shipped and CLOSED. Next up: **Phase 2** (`#186` unify `history.db` into `search_lancedb`, `#188` Part 1 compaction guardrails) and **Phase 3** (`#185` `<50ms` auto-recall prompt hook, `#188` Part 2 optional local HTTP MCP daemon), alongside remaining Epic `#142` P0s (`#144`, `#170`, `#168`; `#143` approval-gated), then bump/tag `v1.9.0` for PyPI. Side projects (`flow-creator`, `baseball-mmo`, `aim-trajectory`, `aim-grammar`) remain external to this kernel.
 
 ---
 
@@ -146,11 +153,9 @@ Upstream `aim-joshua` is clean on `main` (`v1.8.0`; dual-OS smoke + gitleaks gre
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Run `./aim doctor && ./aim engine status && ./aim health && ./aim projects board`. The shared engine is already `v1.8.0`; re-sync only after a version bump. `doctor` probes embeddings; use `--strict`/`--fix` as needed.
-2. Check A-Mail (`aim-mail inbox aim-joshua --state active`) for `aim-auditor` E2E findings on `thr_8833d4ec85eb`. If still empty after the auditor's handoff, open a **new** 1-hop thread; keep `#181` open until certified.
-3. Take the next concrete ticket: **`#183`** (Windows `aim.cmd` env + Unicode search), then **`#144`** (fail-closed updater), **`#170`** (`aim demo`), or **`#168`** (LoCoMo publication).
-4. `#143` (history purge) only with explicit Operator approval + a `git bundle` backup.
-5. Release flow: bump `VERSION` + `joshua_os/VERSION` + `pyproject.toml`, update `CHANGELOG.md`, tag `vX.Y.Z`, push the tag (Trusted Publishing).
-6. Side projects are external: `flow-creator` (`~/aim-agents/flow-creator`) and `baseball-mmo` (`~/baseball-mmo`). Do not resurrect either in this repo.
-7. On the Windows 11 host: restart Antigravity/Codex/Claude/OpenCode and confirm every `search_lancedb` result shows `DB: <project>\joshua_os\memory_lance`; run `aim.cmd update` inside the stale workspaces for CLI parity.
-8. Fleet: the private commercial vessel business node and vessel DNA are on engine `v1.8.0`. Refresh DNA via its update wrapper (never blind-merge protected overlays), then re-spawn seats.
+1. Run `./aim doctor && ./aim engine status && ./aim health && ./aim stats && ./aim projects board` to verify baseline health and inspect live retrieval telemetry.
+2. Start **Phase 2** of the LanceDB Upgrade in a worktree (`./aim projects in-progress 186 && ./aim fix 186`): unify `<project>/joshua_os/archive/history.db` into `search_lancedb` / `aim search` (`#186`), followed by `#188` Part 1 (fragment-bloat warnings + reader-safe threshold compaction).
+3. Follow with **Phase 3**: `#185` (`<50ms` lexical-first `./aim recall-hook` + harness hook installer) and `#188` Part 2 (optional localhost Streamable-HTTP shared MCP daemon), using `./aim stats` to measure the utilization lift.
+4. Or take remaining Epic `#142` P0s: `#144` (fail-closed updater), `#170` (`aim demo`), `#168` (LoCoMo benchmark publication); `#143` (history purge) stays approval-gated (`git bundle` first).
+5. Release flow when ready for `v1.9.0`: bump `VERSION` + `joshua_os/VERSION` + `pyproject.toml`, update `CHANGELOG.md`, sync `~/.aim/engine`, tag `v1.9.0`, push tag (Trusted Publishing), and dispatch `aim-auditor` Pass 18.
+6. Side projects (`flow-creator`, `baseball-mmo`, `aim-trajectory`, `aim-grammar`) are external — never import them into this kernel.

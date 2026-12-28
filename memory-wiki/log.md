@@ -1,3 +1,20 @@
+## [2026-12-28] ingest | Fleet LanceDB Audit, 3-Phase Retrieval Roadmap & Phase 1 Shipped (`#177`, `#187`)
+
+- **Empirical Fleet Utilization Audit:** Audited 2,750+ local harness sessions (`1,795` AGY CLI, `203` OpenCode, `547` Codex, `179` Claude Code, `33` Grok) plus `33` `memory_lance` DBs and `18` live `mcp_lancedb.py` processes. Found a sharp write-to-read imbalance (`531+` `./aim index` runs vs. `3.5%` AGY MCP / `2%` OpenCode / `0%` Codex & Claude MCP calls; heavy DBs reached `15–176 MB` across `200–2,600+` uncompacted fragment files).
+- **3-Phase Retrieval & Observability Roadmap Codified (Epic `#142`, Project `#7`):**
+  - **Phase 1 (SHIPPED):** `#177` (privacy-safe query telemetry + `aim stats`) + `#187` (`recall_memory` alias + freshness/staleness provenance).
+  - **Phase 2 (Next):** `#186` (unify `history.db` sealed session summaries & artifacts into `search_lancedb`) + `#188` Part 1 (fragment-bloat warnings + reader-safe threshold compaction).
+  - **Phase 3 (After Phase 2):** `#185` (`<50ms` lexical-first opt-in prompt-submit `./aim recall-hook` across harnesses) + `#188` Part 2 (optional localhost Streamable-HTTP shared MCP daemon `./aim engine serve`).
+- **Phase 1 Shipped (`eba889d9`, GHA `52272668432` Ubuntu+Windows + `gitleaks` `52272668373` green, `125 passed, 1 skipped`, `#177` & `#187` CLOSED):** Added `mcp_telemetry.py` (`~/.aim/mcp_calls.jsonl`, SHA-256 query hashing, 5 MB `.prev` rotation, `AIM_NO_TELEMETRY=1`, fail-silent), wired MCP (`via=mcp`) + CLI (`via=cli`) logging and `./aim stats [--days N] [--project <name>] [--json]`, added `recall_memory` alias + `DB: ... | Chunks: N | Indexed: <age>` + stale-doc `[NOTE]` in `mcp_lancedb.py`, updated `pyproject.toml` + `joshua_os_docs/` (`SCRIPT_MAP.md`, `AIM_CLI_TOOLS.md`, `HYBRID_SEARCH.md`), isolated `AIM_TELEMETRY_PATH` in `tests/conftest.py`, synced `~/.aim/engine`, and updated `memory-wiki/pages/architecture.md` & `index.md`.
+
+## [2026-12-22] ingest | Pass 17 `A+` Restored, Epic `#181` & `#183` Closed, `aim-wiki` Consolidated
+
+- **Pass 16 → Pass 17 `A+` Certification (`0` open findings, `aim-auditor` `thr_a406fe8502e9`):**
+  - `JOSH-042` (`a9e50b78`, `d11befc5`): Redacted Windows host paths and private vessel tokens from `HANDOFF.md` & `memory-wiki/log.md`, re-indexed `224` chunks, and hardened `tests/test_v1_1_2_remediation.py` case-insensitively across all tracked files.
+  - `JOSH-043` / `#183` CLOSED (`d11befc5`, `18302bb9`, GHA `51196914868` Ubuntu+Windows + `gitleaks` `51196914928` green): `aim.cmd` adds `chcp 65001 >nul` and sets `NODE_OPTIONS`/`PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8` *after* `(goto) 2>nul &` (preserving `#135` `uninstall --yes` self-delete safety); `aim.ps1` sets UTF-8 env; `aim_cli.py` + `retriever.py` enforce `_ensure_utf8_stdio()`; `test_issue_183_windows_launcher.py` verified live on `windows-latest`; `test_aplus.py` `_aim()` updated to UTF-8 decode.
+  - `JOSH-044` CLOSED: Migrated remaining downstream cron alert script to `amail send`, aligned 3 vertical `AGENTS.md` files to `§8c`, and scrubbed hardcoded host path / raw tmux from `aim-coagents` `lead-analyst` blueprint. Epic `#181` officially CLOSED & Done on Project `#7`.
+- **Ecosystem Housekeeping:** Verified zero unique commits/blobs in `aim-wiki.git` and `aim-wiki.wiki.git`, repointed 17 links in `aim-knowledge` (`89bff25`), consolidated `aim-knowledge` to single default `main` branch, updated `aim-ecosystem` (`6955945`), and deleted `BrianV1981/aim-wiki`.
+
 ## [2026-11-28] ingest | Windows 11 Deepseek Host Verified on Shared MCP Engine
 
 - Verified the Windows 11 deepseek-harness host: Antigravity (`~/.gemini/config/mcp_config.json`), Codex (`~/.codex/config.toml`), Claude (`~/.claude.json`), and OpenCode (`~/.config/opencode/opencode.json`) all register `search_lancedb` against the shared engine `%USERPROFILE%\.aim\engine` (`v1.2.1`).
