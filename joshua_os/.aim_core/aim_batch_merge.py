@@ -4,6 +4,8 @@ import subprocess
 import argparse
 import sys
 
+from process_utils import run_cmd
+
 def main():
     parser = argparse.ArgumentParser(description="A.I.M. Batch Merge Utility - Merges all open fix/issue-* branches into the default branch.")
     parser.add_argument("--push", action="store_true", help="Automatically push default branch to origin after successful merges")
@@ -12,11 +14,11 @@ def main():
     print("--- A.I.M. BATCH MERGE AUTOMATION ---")
     
     # Determine default branch
-    branch_res = subprocess.run(["git", "branch", "--list"], capture_output=True, text=True)
+    branch_res = run_cmd(["git", "branch", "--list"], capture_output=True, text=True)
     default_branch = "master" if "master" in branch_res.stdout and "main" not in branch_res.stdout else "main"
 
     # Get all remote branches
-    res = subprocess.run(["git", "branch", "-r"], capture_output=True, text=True, check=True)
+    res = run_cmd(["git", "branch", "-r"], capture_output=True, text=True, check=True)
     branches = [line.strip().replace("origin/", "") for line in res.stdout.split("\n") if "origin/fix/issue-" in line]
 
     if not branches:
@@ -26,8 +28,8 @@ def main():
     print(f"Found {len(branches)} issue branches to merge.")
 
     print(f"\n[1/3] Preparing {default_branch} branch...")
-    subprocess.run(["git", "checkout", default_branch], check=True)
-    subprocess.run(["git", "pull", "origin", default_branch], check=True)
+    run_cmd(["git", "checkout", default_branch], check=True)
+    run_cmd(["git", "pull", "origin", default_branch], check=True)
 
     failed_merges = []
     successful_merges = []
@@ -37,7 +39,7 @@ def main():
         print(f"  -> Merging {branch}...")
         try:
             # Merge the remote branch directly
-            merge_res = subprocess.run(
+            merge_res = run_cmd(
                 ["git", "merge", f"origin/{branch}", "-m", f"Merge remote-tracking branch origin/{branch}"], 
                 capture_output=True, text=True
             )
@@ -47,11 +49,11 @@ def main():
                 successful_merges.append(branch)
             else:
                 print(f"     [ERROR] Conflict detected in {branch}. Aborting this specific merge.")
-                subprocess.run(["git", "merge", "--abort"], check=False)
+                run_cmd(["git", "merge", "--abort"], check=False)
                 failed_merges.append(branch)
         except Exception as e:
             print(f"     [FATAL] Failed to merge {branch}: {e}")
-            subprocess.run(["git", "merge", "--abort"], check=False)
+            run_cmd(["git", "merge", "--abort"], check=False)
             failed_merges.append(branch)
 
     print("\n--- MERGE SUMMARY ---")
@@ -63,7 +65,7 @@ def main():
 
     if successful_merges and args.push:
         print(f"\n[3/3] Pushing unified {default_branch} branch to origin...")
-        subprocess.run(["git", "push", "origin", default_branch], check=True)
+        run_cmd(["git", "push", "origin", default_branch], check=True)
         print("[SUCCESS] All patches deployed to live repository.")
     elif successful_merges:
         print(f"\n[3/3] Skipped push. Run 'git push origin {default_branch}' manually when ready, or use --push flag next time.")

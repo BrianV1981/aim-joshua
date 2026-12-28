@@ -62,10 +62,12 @@ def _eprint(*a: Any) -> None:
 
 
 def _run_gh(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
+    from process_utils import run_cmd
+
     gh_bin = shutil.which("gh") or "gh"
     cmd = [gh_bin] + args
     try:
-        return subprocess.run(
+        return run_cmd(
             cmd,
             capture_output=True,
             text=True,
@@ -124,7 +126,9 @@ def _load_config_settings() -> dict:
 
 
 def _detect_owner_from_git_remote() -> Optional[str]:
-    proc = subprocess.run(
+    from process_utils import run_cmd
+
+    proc = run_cmd(
         ["git", "config", "--get", "remote.origin.url"],
         capture_output=True,
         text=True,
@@ -140,7 +144,9 @@ def _detect_owner_from_git_remote() -> Optional[str]:
 
 
 def _detect_repo_from_git_remote() -> Optional[str]:
-    proc = subprocess.run(
+    from process_utils import run_cmd
+
+    proc = run_cmd(
         ["git", "config", "--get", "remote.origin.url"],
         capture_output=True,
         text=True,
@@ -199,10 +205,12 @@ def resolve_project_config(
 
 
 def _detect_repo() -> Optional[str]:
+    from process_utils import run_cmd
+
     remote_repo = _detect_repo_from_git_remote()
     if remote_repo:
         return remote_repo
-    proc = subprocess.run(
+    proc = run_cmd(
         ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
         capture_output=True,
         text=True,
@@ -794,7 +802,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         if repo:
             print("\n--- gh issue view ---")
             gh_bin = shutil.which("gh") or "gh"
-            subprocess.run([gh_bin, "issue", "view", str(args.issue), "-R", repo], check=False)
+            from process_utils import run_cmd
+
+            run_cmd([gh_bin, "issue", "view", str(args.issue), "-R", repo], check=False)
     else:
         parser.print_help()
         sys.exit(1)

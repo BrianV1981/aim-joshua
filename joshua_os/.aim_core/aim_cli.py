@@ -46,6 +46,11 @@ try:
 except ImportError:
     def log_swallowed(context, exc, **_kwargs):
         return None
+try:
+    from process_utils import run_cmd
+except ImportError:
+    def run_cmd(cmd, *, timeout=120, **kwargs):
+        return subprocess.run(cmd, timeout=timeout, **kwargs)
 
 BASE_DIR = PROJECT_ROOT
 OS_DIR = OS_ROOT
@@ -57,8 +62,9 @@ AIM_CORE_DIR = os.path.join(OS_DIR, ".aim_core")
 def run_script(script_path, args):
     """Executes an A.I.M. Python script with the engine virtual environment."""
     cmd = [VENV_PYTHON, script_path] + args
+    script_timeout = None if os.path.basename(script_path) == "aim_config.py" else 900
     try:
-        subprocess.run(cmd, check=True)
+        run_cmd(cmd, timeout=script_timeout, check=True)
     except subprocess.CalledProcessError as e:
         print(f"Error: Command '{' '.join(cmd)}' failed with exit code {e.returncode}", file=sys.stderr)
         sys.exit(e.returncode)
@@ -292,7 +298,7 @@ def cmd_bug(args):
     try:
         print("\n[1/1] Dispatching to GitHub CLI...")
         label = "enhancement" if "feature" in title.lower() or "epic" in title.lower() else "bug"
-        subprocess.run(["gh", "issue", "create", "--title", title, "--body", body, "--label", label], check=True)
+        run_cmd(["gh", "issue", "create", "--title", title, "--body", body, "--label", label], check=True)
         print(f"[SUCCESS] {label.capitalize()} ticket created. Run '{CLI_NAME} fix <id>' to branch out.")
     except FileNotFoundError:
         print(f"[ERROR] GitHub CLI ('gh') is not installed. Install 'gh' to use '{CLI_NAME} bug'.", file=sys.stderr)
@@ -329,7 +335,7 @@ def cmd_bug_operator(args):
     try:
         print("\n[1/1] Dispatching to GitHub CLI...")
         label = "enhancement" if "feature" in title.lower() or "epic" in title.lower() else "bug"
-        subprocess.run(["gh", "issue", "create", "--title", title, "--body", body, "--label", label], check=True)
+        run_cmd(["gh", "issue", "create", "--title", title, "--body", body, "--label", label], check=True)
         print(f"[SUCCESS] {label.capitalize()} ticket created. Run '{CLI_NAME} fix <id>' to branch out.")
     except FileNotFoundError:
         print(f"[ERROR] GitHub CLI ('gh') is not installed. Install 'gh' to use '{CLI_NAME} bug-operator'.", file=sys.stderr)
@@ -345,7 +351,7 @@ def cmd_fix(args):
     branch_name = f"fix/issue-{issue_id}"
     worktree_path = os.path.join(PROJECT_ROOT, "workspace", f"issue-{issue_id}")
     print(f"--- A.I.M. FACTORY FLOOR (Issue #{issue_id}) ---")
-    head_chk = subprocess.run(
+    head_chk = run_cmd(
         ["git", "rev-parse", "--verify", "HEAD"],
         cwd=BASE_DIR,
         capture_output=True,
@@ -360,7 +366,7 @@ def cmd_fix(args):
         )
         sys.exit(1)
     try:
-        subprocess.run(["git", "worktree", "add", worktree_path, "-b", branch_name], cwd=BASE_DIR, check=True)
+        run_cmd(["git", "worktree", "add", worktree_path, "-b", branch_name], cwd=BASE_DIR, check=True)
 
         # Copy gitignored local CONFIG.json into the worktree (nested joshua_os/.aim_core + flat .aim_core fallback)
         nested_src = os.path.join(PROJECT_ROOT, "joshua_os", ".aim_core", "CONFIG.json")
@@ -385,7 +391,7 @@ def cmd_fix(args):
 def _list_active_worktree_branches(repo_dir: str) -> set[str]:
     """Return branch names currently checked out across any git worktree of `repo_dir`."""
     active: set[str] = set()
-    res = subprocess.run(
+    res = run_cmd(
         ["git", "worktree", "list", "--porcelain"],
         cwd=repo_dir,
         capture_output=True,
@@ -405,11 +411,11 @@ def cmd_prune_remote(args):
     print("--- A.I.M. REMOTE BRANCH PRUNE ---")
     include_local = bool(getattr(args, "include_local", False))
     try:
-        result = subprocess.run(["git", "branch", "-r"], cwd=BASE_DIR, capture_output=True, text=True, check=True)
+        result = run_cmd(["git", "branch", "-r"], cwd=BASE_DIR, capture_output=True, text=True, check=True)
         branches = [b.strip() for b in result.stdout.split("\n") if b.strip() and "->" not in b]
 
         open_prs = set()
-        pr_result = subprocess.run(
+        pr_result = run_cmd(
             ["gh", "pr", "list", "--state", "open", "--json", "headRefName"],
             cwd=BASE_DIR,
             capture_output=True,
@@ -441,7 +447,7 @@ def cmd_prune_remote(args):
         local_to_delete = []
         if include_local:
             active_wt_branches = _list_active_worktree_branches(BASE_DIR)
-            loc_res = subprocess.run(
+            loc_res = run_cmd(
                 ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"],
                 cwd=BASE_DIR,
                 capture_output=True,
@@ -482,7 +488,7 @@ def cmd_prune_remote(args):
             print("\n[ACTION] Deleting branches from origin...")
             for branch in to_delete:
                 try:
-                    subprocess.run(
+                    run_cmd(
                         ["git", "push", "origin", "--delete", branch],
                         cwd=BASE_DIR,
                         capture_output=True,
@@ -498,7 +504,7 @@ def cmd_prune_remote(args):
             print("\n[ACTION] Deleting stale local branches...")
             for lb in local_to_delete:
                 try:
-                    subprocess.run(
+                    run_cmd(
                         ["git", "branch", "-D", lb],
                         cwd=BASE_DIR,
                         capture_output=True,
@@ -527,7 +533,7 @@ def cmd_promote(args):
         current_dir = os.getcwd()
         in_worktree = "workspace/issue-" in current_dir.replace("\\", "/")
 
-        common_dir = subprocess.run(
+        common_dir = run_cmd(
             ["git", "rev-parse", "--git-common-dir"],
             cwd=current_dir,
             capture_output=True,
@@ -543,12 +549,12 @@ def cmd_promote(args):
             )
             sys.exit(1)
 
-        branches = subprocess.run(
+        branches = run_cmd(
             ["git", "branch", "--list"], cwd=repo_root, capture_output=True, text=True, check=True
         ).stdout
         default_branch = "master" if "master" in branches and "main" not in branches else "main"
 
-        result = subprocess.run(
+        result = run_cmd(
             ["git", "branch", "--show-current"], cwd=current_dir, capture_output=True, text=True, check=True
         )
         current_branch = result.stdout.strip()
@@ -561,7 +567,7 @@ def cmd_promote(args):
             sys.exit(1)
 
         # Safety Gate 1: Refuse to promote or --force-remove a dirty worktree (#135)
-        wt_status = subprocess.run(
+        wt_status = run_cmd(
             ["git", "status", "--porcelain"],
             cwd=current_dir,
             capture_output=True,
@@ -577,7 +583,7 @@ def cmd_promote(args):
             sys.exit(1)
 
         # Safety Gate 2: Refuse if root repository has staged or modified tracked files (untracked scaffold/user files allowed)
-        root_status_raw = subprocess.run(
+        root_status_raw = run_cmd(
             ["git", "status", "--porcelain", "-uno"],
             cwd=repo_root,
             capture_output=True,
@@ -608,7 +614,7 @@ def cmd_promote(args):
                 return
 
         has_origin = (
-            subprocess.run(
+            run_cmd(
                 ["git", "remote", "get-url", "origin"],
                 cwd=repo_root,
                 capture_output=True,
@@ -621,11 +627,11 @@ def cmd_promote(args):
         archive_branch = f"archive-{current_branch}-{date_str}"
 
         if has_origin:
-            subprocess.run(["git", "fetch", "origin"], cwd=repo_root, check=True, capture_output=True, text=True)
-            subprocess.run(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(["git", "fetch", "origin"], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
             remote_ref = f"origin/{default_branch}"
             if (
-                subprocess.run(
+                run_cmd(
                     ["git", "rev-parse", "--verify", remote_ref],
                     cwd=repo_root,
                     capture_output=True,
@@ -633,7 +639,7 @@ def cmd_promote(args):
                 ).returncode
                 == 0
             ):
-                subprocess.run(
+                run_cmd(
                     ["git", "merge", "--ff-only", remote_ref],
                     cwd=repo_root,
                     check=True,
@@ -642,10 +648,10 @@ def cmd_promote(args):
                 )
 
             print(f"[2/5] Backing up current '{default_branch}' to '{archive_branch}'...")
-            subprocess.run(
+            run_cmd(
                 ["git", "checkout", "-b", archive_branch], cwd=repo_root, check=True, capture_output=True, text=True
             )
-            subprocess.run(
+            run_cmd(
                 ["git", "push", "-u", "origin", archive_branch],
                 cwd=repo_root,
                 check=True,
@@ -654,22 +660,22 @@ def cmd_promote(args):
             )
 
             print(f"[3/5] Merging '{current_branch}' into {default_branch}...")
-            subprocess.run(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
-            subprocess.run(
+            run_cmd(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(
                 ["git", "merge", current_branch, "--no-edit"], cwd=repo_root, check=True, capture_output=True, text=True
             )
 
             print("[4/5] Deploying new baseline to origin...")
-            subprocess.run(
+            run_cmd(
                 ["git", "push", "origin", default_branch], cwd=repo_root, check=True, capture_output=True, text=True
             )
         else:
             print(f"[2/5] Local-only repository (no 'origin' remote): backing up '{default_branch}' to '{archive_branch}'...")
-            subprocess.run(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
-            subprocess.run(["git", "branch", archive_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(["git", "branch", archive_branch], cwd=repo_root, check=True, capture_output=True, text=True)
 
             print(f"[3/5] Merging '{current_branch}' into {default_branch}...")
-            subprocess.run(
+            run_cmd(
                 ["git", "merge", current_branch, "--no-edit"], cwd=repo_root, check=True, capture_output=True, text=True
             )
             print("[4/5] Skipping remote push (no 'origin' remote configured).")
@@ -678,7 +684,7 @@ def cmd_promote(args):
         if in_worktree:
             os.chdir(repo_root)
             # Safe because wt_status verified 0 modified/untracked files; --force only clears gitignored CONFIG.json/__pycache__
-            rm_res = subprocess.run(
+            rm_res = run_cmd(
                 ["git", "worktree", "remove", current_dir, "--force"],
                 cwd=repo_root,
                 capture_output=True,
@@ -692,7 +698,7 @@ def cmd_promote(args):
                     wt_admin = os.path.join(repo_root, ".git", "worktrees", os.path.basename(current_dir))
                     if os.path.isdir(wt_admin):
                         shutil.rmtree(wt_admin, ignore_errors=True)
-                    subprocess.run(
+                    run_cmd(
                         ["git", "worktree", "prune"],
                         cwd=repo_root,
                         check=False,
@@ -703,7 +709,7 @@ def cmd_promote(args):
                     raise subprocess.CalledProcessError(
                         rm_res.returncode, rm_res.args, output=rm_res.stdout, stderr=rm_res.stderr
                     )
-        subprocess.run(["git", "branch", "-D", current_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+        run_cmd(["git", "branch", "-D", current_branch], cwd=repo_root, check=True, capture_output=True, text=True)
 
         print(f"\n[SUCCESS] Promotion complete. You are now on a clean '{default_branch}' branch in the root repository.")
     except SystemExit:
@@ -746,7 +752,7 @@ def is_upstream_engine_repo(project_root):
     if os.path.basename(os.path.abspath(project_root)) == "aim-joshua":
         return True
     try:
-        res = subprocess.run(
+        res = run_cmd(
             ["git", "config", "--get", "remote.origin.url"],
             cwd=project_root,
             capture_output=True,
@@ -772,9 +778,9 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
 
     for rel_file in ("VERSION", "CHANGELOG.md"):
         if os.path.isfile(os.path.join(work_dir, rel_file)):
-            subprocess.run(["git", "add", rel_file], cwd=work_dir, check=False, capture_output=True)
+            run_cmd(["git", "add", rel_file], cwd=work_dir, check=False, capture_output=True)
     if is_upstream_engine_repo(work_dir) and os.path.isfile(os.path.join(work_dir, "joshua_os", "VERSION")):
-        subprocess.run(
+        run_cmd(
             ["git", "add", os.path.join("joshua_os", "VERSION")],
             cwd=work_dir,
             check=False,
@@ -782,10 +788,10 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
         )
 
     if include_untracked:
-        subprocess.run(["git", "add", "-A"], cwd=work_dir, check=True)
+        run_cmd(["git", "add", "-A"], cwd=work_dir, check=True)
     else:
-        subprocess.run(["git", "add", "-u"], cwd=work_dir, check=True)
-        untracked_res = subprocess.run(
+        run_cmd(["git", "add", "-u"], cwd=work_dir, check=True)
+        untracked_res = run_cmd(
             ["git", "ls-files", "--others", "--exclude-standard"],
             cwd=work_dir,
             capture_output=True,
@@ -800,8 +806,8 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
                 file=sys.stderr,
             )
 
-    subprocess.run(["git", "commit", "-m", msg, "-m", f"Version: {version_str}"], cwd=work_dir, check=True)
-    branch_res = subprocess.run(
+    run_cmd(["git", "commit", "-m", msg, "-m", f"Version: {version_str}"], cwd=work_dir, check=True)
+    branch_res = run_cmd(
         ["git", "branch", "--show-current"],
         cwd=work_dir,
         capture_output=True,
@@ -809,7 +815,7 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
         check=True,
     )
     current_branch = branch_res.stdout.strip()
-    subprocess.run(["git", "push", "origin", current_branch], cwd=work_dir, check=True)
+    run_cmd(["git", "push", "origin", current_branch], cwd=work_dir, check=True)
     print(f"Successfully pushed A.I.M. version: {version_str}")
 
 
@@ -917,7 +923,7 @@ def cmd_init(args):
     if getattr(args, "clean", False):
         init_args.append("--clean")
     try:
-        subprocess.run([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_init.py")] + init_args, check=True)
+        run_cmd([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_init.py")] + init_args, check=True)
     except subprocess.CalledProcessError as e:
         print(f"[ERROR] 'aim init' failed: {e}", file=sys.stderr)
         sys.exit(e.returncode or 1)
@@ -926,7 +932,7 @@ def cmd_init(args):
 def cmd_config(args):
     """Dispatches to aim_config.py (TUI Cockpit)."""
     try:
-        subprocess.run([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_config.py")], check=True)
+        run_cmd([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_config.py")], check=True)
     except subprocess.CalledProcessError as e:
         print(f"[ERROR] 'aim config' failed: {e}", file=sys.stderr)
         sys.exit(e.returncode or 1)
