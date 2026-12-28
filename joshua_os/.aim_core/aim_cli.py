@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 from datetime import datetime
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -1008,13 +1010,108 @@ def safe_extract_zip(zf: zipfile.ZipFile, dest_dir: str) -> None:
         zf.extract(info, path=real_dest)
 
 
-def _resolve_remote_update_zip_url(explicit_ref: str | None = None) -> tuple[str, str]:
-    """Return (zip_url, resolved_ref_label) preferring the latest GitHub release tag unless --ref is given."""
+_RELEASE_MANIFEST_NAMES = frozenset({"sha256sums", "sha256sums.txt", "checksums.txt"})
+
+
+def _find_release_manifest_url(release_payload: dict | None) -> str | None:
+    """Return browser_download_url for a published SHA-256 manifest asset if present."""
+    if not isinstance(release_payload, dict):
+        return None
+    for asset in release_payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = (asset.get("name") or "").strip().lower()
+        url = (asset.get("browser_download_url") or "").strip()
+        if name in _RELEASE_MANIFEST_NAMES and url:
+            return url
+    return None
+
+
+def _parse_sha256_manifest(manifest_text: str, target_names: tuple[str, ...]) -> str | None:
+    """Extract an expected hex SHA-256 digest matching any candidate filename in target_names."""
+    wanted = {os.path.basename(n).lower() for n in target_names if n}
+    for raw_line in manifest_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        digest, filename = parts[0].strip().lower(), parts[1].strip().lstrip("*").strip()
+        if len(digest) == 64 and all(c in "0123456789abcdef" for c in digest):
+            if os.path.basename(filename).lower() in wanted:
+                return digest
+    return None
+
+
+def _verify_release_archive_sha256(
+    zip_bytes: bytes,
+    ref_label: str,
+    zip_url: str,
+    manifest_url: str | None = None,
+) -> bool:
+    """Verify downloaded zip bytes against a published SHA-256 manifest when available.
+
+    Returns True when a matching manifest entry was verified, False when no manifest
+    entry is published for the archive, and raises ValueError on digest mismatch.
+    """
+    if not manifest_url:
+        return False
+
+    req = urllib.request.Request(manifest_url, headers={"User-Agent": "aim-joshua-updater"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        manifest_text = resp.read().decode("utf-8", errors="replace")
+
+    url_basename = os.path.basename(urllib.parse.urlparse(zip_url).path)
+    candidates = (
+        url_basename,
+        f"{ref_label}.zip",
+        f"aim-joshua-{ref_label}.zip",
+        f"aim-joshua-{ref_label.lstrip('v')}.zip",
+    )
+    expected = _parse_sha256_manifest(manifest_text, candidates)
+    if not expected:
+        return False
+
+    actual = hashlib.sha256(zip_bytes).hexdigest().lower()
+    if not hmac.compare_digest(actual, expected):
+        raise ValueError(
+            f"SHA-256 checksum mismatch for release archive {ref_label!r}: "
+            f"expected {expected}, got {actual}"
+        )
+    return True
+
+
+def _resolve_remote_update_target(
+    explicit_ref: str | None = None,
+    *,
+    allow_main: bool = False,
+) -> tuple[str, str, str | None]:
+    """Return (zip_url, resolved_ref_label, manifest_url).
+
+    Fails closed (raises RuntimeError) when no release tag can be resolved unless
+    explicit_ref is provided or allow_main=True is explicitly requested.
+    """
     if explicit_ref:
         clean_ref = explicit_ref.strip()
         quoted = urllib.parse.quote(clean_ref, safe="")
-        return f"https://github.com/BrianV1981/aim-joshua/archive/{quoted}.zip", clean_ref
+        zip_url = f"https://github.com/BrianV1981/aim-joshua/archive/{quoted}.zip"
+        manifest_url = None
+        try:
+            tag_req = urllib.request.Request(
+                f"https://api.github.com/repos/BrianV1981/aim-joshua/releases/tags/{quoted}",
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "aim-joshua-updater",
+                },
+            )
+            with urllib.request.urlopen(tag_req, timeout=5) as resp:
+                manifest_url = _find_release_manifest_url(json.loads(resp.read().decode("utf-8")))
+        except Exception:
+            manifest_url = None
+        return zip_url, clean_ref, manifest_url
 
+    failure_reason = "GitHub releases/latest response did not include a tag_name"
     try:
         api_req = urllib.request.Request(
             "https://api.github.com/repos/BrianV1981/aim-joshua/releases/latest",
@@ -1031,11 +1128,34 @@ def _resolve_remote_update_zip_url(explicit_ref: str | None = None) -> tuple[str
                 return (
                     f"https://github.com/BrianV1981/aim-joshua/archive/refs/tags/{quoted_tag}.zip",
                     tag_name,
+                    _find_release_manifest_url(payload),
                 )
-    except Exception:
-        pass
+    except Exception as exc:
+        failure_reason = str(exc) or exc.__class__.__name__
 
-    return "https://github.com/BrianV1981/aim-joshua/archive/refs/heads/main.zip", "main"
+    if allow_main:
+        print(
+            f"[WARN] Release tag lookup failed ({failure_reason}); "
+            "falling back to unpinned refs/heads/main.zip because --allow-main was set.",
+            file=sys.stderr,
+        )
+        return "https://github.com/BrianV1981/aim-joshua/archive/refs/heads/main.zip", "main", None
+
+    raise RuntimeError(
+        f"Failed to resolve latest J.O.S.H.U.A. release tag ({failure_reason}). "
+        "Refusing to fall back to unpinned main.zip; pass --ref <tag>, --source <path>, "
+        "or --allow-main to opt in."
+    )
+
+
+def _resolve_remote_update_zip_url(
+    explicit_ref: str | None = None,
+    *,
+    allow_main: bool = False,
+) -> tuple[str, str]:
+    """Return (zip_url, resolved_ref_label) preferring the latest GitHub release tag unless --ref is given."""
+    zip_url, ref_label, _ = _resolve_remote_update_target(explicit_ref, allow_main=allow_main)
+    return zip_url, ref_label
 
 
 def cmd_update(args):
@@ -1043,6 +1163,7 @@ def cmd_update(args):
     print("--- A.I.M. SOVEREIGN ENGINE UPDATE ---")
     source_arg = getattr(args, "source", None)
     explicit_ref = getattr(args, "ref", None)
+    allow_main = bool(getattr(args, "allow_main", False))
     skip_deps = getattr(args, "skip_deps", False)
     temp_dir = None
 
@@ -1059,7 +1180,13 @@ def cmd_update(args):
         source_os_dir = candidate_os
         print(f"[*] Using local engine source: {source_os_dir}")
     else:
-        zip_url, ref_label = _resolve_remote_update_zip_url(explicit_ref)
+        try:
+            zip_url, ref_label, manifest_url = _resolve_remote_update_target(
+                explicit_ref, allow_main=allow_main
+            )
+        except Exception as e:
+            print(f"[ERROR] Engine update failed: {e}", file=sys.stderr)
+            sys.exit(1)
         print(f"[*] Fetching upstream J.O.S.H.U.A. release ({ref_label})...")
         temp_dir = os.path.join(OS_DIR, ".aim_temp_update")
         if os.path.exists(temp_dir):
@@ -1069,8 +1196,11 @@ def cmd_update(args):
         try:
             req = urllib.request.Request(zip_url, headers={"User-Agent": "aim-joshua-updater"})
             with urllib.request.urlopen(req, timeout=30) as response:
-                with zipfile.ZipFile(io.BytesIO(response.read())) as z:
-                    safe_extract_zip(z, temp_dir)
+                zip_bytes = response.read()
+            if _verify_release_archive_sha256(zip_bytes, ref_label, zip_url, manifest_url=manifest_url):
+                print(f"    [SUCCESS] Release SHA-256 manifest verified for {ref_label}.")
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+                safe_extract_zip(z, temp_dir)
             print(f"    [SUCCESS] Remote payload ({ref_label}) verified and extracted.")
         except Exception as e:
             if temp_dir and os.path.exists(temp_dir):
@@ -1256,6 +1386,11 @@ def build_parser() -> argparse.ArgumentParser:
     update_parser = subparsers.add_parser("update", help="Update the local J.O.S.H.U.A. engine")
     update_parser.add_argument("--source", type=str, default=None, help="Optional local path to aim-joshua checkout")
     update_parser.add_argument("--ref", type=str, default=None, help="Optional Git tag or branch ref (defaults to latest release)")
+    update_parser.add_argument(
+        "--allow-main",
+        action="store_true",
+        help="Allow falling back to unpinned refs/heads/main.zip if release tag lookup fails",
+    )
     update_parser.add_argument("--skip-deps", action="store_true", help="Skip Python venv dependency sync")
 
     doctor_parser = subparsers.add_parser("doctor", help="Validate Python runtime and core package dependencies")
