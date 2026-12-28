@@ -31,6 +31,28 @@ def _run_script(script_path, args):
         sys.exit(e.returncode)
 
 
+def cmd_stats(args):
+    """Aggregate and display LanceDB / MCP retrieval telemetry (#177)."""
+    import json as _json
+    from mcp_telemetry import (
+        format_stats_report,
+        load_records,
+        resolve_telemetry_path,
+        summarize_records,
+    )
+
+    days = getattr(args, "days", None)
+    project = getattr(args, "project", None)
+    as_json = bool(getattr(args, "json", False))
+    tpath = resolve_telemetry_path()
+    records = load_records(days=days, project=project, path=tpath)
+    summary = summarize_records(records)
+    if as_json:
+        print(_json.dumps(summary, indent=2))
+    else:
+        print(format_stats_report(summary, days=days, project=project, telemetry_path=tpath))
+
+
 def cmd_clean(args):
     """Dispatches to maintenance.py to clean rolling archive and compact LanceDB."""
     clean_args = []

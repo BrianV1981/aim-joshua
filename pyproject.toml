@@ -69,6 +69,7 @@ py-modules = [
     "lance_backend",
     "maintenance",
     "mcp_lancedb",
+    "mcp_telemetry",
     "reasoning_utils",
     "recall_tools",
     "register_mcp",

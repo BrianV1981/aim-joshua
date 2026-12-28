@@ -943,6 +943,7 @@ from cli_memory import (
     cmd_recall,
     cmd_search_sessions,
     cmd_sessions,
+    cmd_stats,
     cmd_uninstall,
     cmd_unplug,
 )
@@ -1487,6 +1488,11 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--session", type=str)
     search_parser.add_argument("--json", action="store_true")
 
+    stats_parser = subparsers.add_parser("stats", help="Show MCP and CLI retrieval telemetry stats (#177)")
+    stats_parser.add_argument("--days", type=int, default=None, help="Filter to records from the last N days")
+    stats_parser.add_argument("--project", type=str, default=None, help="Filter by project basename")
+    stats_parser.add_argument("--json", action="store_true", help="Emit aggregated stats as JSON")
+
     push_parser = subparsers.add_parser("push", help="Semantic version bump, commit tracked changes, and push")
     push_parser.add_argument("message")
     push_parser.add_argument(
@@ -1528,6 +1534,7 @@ COMMAND_HANDLERS = {
     "recall": cmd_recall,
     "sessions": cmd_sessions,
     "search-sessions": cmd_search_sessions,
+    "stats": cmd_stats,
     "doctor": cmd_doctor,
     "engine": cmd_engine,
     "health": cmd_health,

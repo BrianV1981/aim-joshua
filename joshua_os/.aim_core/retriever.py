@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import traceback
 
 
@@ -304,7 +305,27 @@ def main():
         print("[ERROR] No query provided.", file=sys.stderr)
         sys.exit(1)
 
+    t0 = time.perf_counter()
     results = perform_search_internal(query, top_k=args.top_k, session_filter=args.session)
+    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+    try:
+        from mcp_telemetry import record_query
+
+        active_root = get_active_aim_root()
+        top_score = max((float(r.get("score", 0.0) or 0.0) for r in (results or [])), default=0.0)
+        record_query(
+            via="cli",
+            query=query,
+            hits=len(results or []),
+            latency_ms=elapsed_ms,
+            db_path=os.path.join(active_root, "memory_lance") if active_root else None,
+            top_k=args.top_k,
+            top_score=top_score,
+            mode="hybrid",
+            fail_closed=False,
+        )
+    except Exception:
+        pass
 
     if args.json:
         print(json.dumps(results, indent=2))

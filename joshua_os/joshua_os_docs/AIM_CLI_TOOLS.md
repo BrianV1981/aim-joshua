@@ -21,6 +21,8 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
   * *Usage:* Prints the Knowledge Map of indexed sources and mounted cartridges.
 * **`aim index [--dir <path>] [--allow-lexical-only]`**
   * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors for unchanged chunks. Offline runs **refuse to write zero-vector fragments and exit `1`**; pass `--allow-lexical-only` for intentional FTS-only indexing (#156).
+* **`aim stats [--days N] [--project <name>] [--json]`**
+  * *Usage:* Aggregates privacy-safe MCP and CLI retrieval telemetry from `~/.aim/mcp_calls.jsonl` (override `AIM_TELEMETRY_PATH`; disable with `AIM_NO_TELEMETRY=1`): total calls by channel, hit rate, latency median/p95, and per-project usage (#177).
 
 ## 3. Checkpoints, Handoffs & Session Notebook
 * **`aim-memory-wiki` (Skill — Mid-Session "Save Game")**

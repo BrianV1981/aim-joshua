@@ -11,6 +11,7 @@ import subprocess
 import sys
 import os
 import re
+import time
 import urllib.parse
 
 # --- VENV SELF-BOOTSTRAP ---
@@ -155,12 +156,160 @@ def _fail_closed(workspace_path: str | None, reason: str) -> str:
     )
 
 
-@mcp.tool()
-def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
-    """Search this project's LanceDB vector database for architectural context, code snippets, and mandates."""
+def _format_relative_age(mtime: float, now: float | None = None) -> str:
+    """Format a filesystem mtime as a compact human-readable relative age."""
+    ref = time.time() if now is None else now
+    delta = max(0, int(ref - mtime))
+    if delta < 60:
+        return "just now"
+    if delta < 3600:
+        return f"{delta // 60}m ago"
+    if delta < 86400:
+        return f"{delta // 3600}h ago"
+    return f"{delta // 86400}d ago"
+
+
+def _latest_mtime_under(path: str, *, suffixes: tuple[str, ...] | None = None) -> float | None:
+    if not path or not os.path.exists(path):
+        return None
+    if os.path.isfile(path):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return None
+    newest: float | None = None
+    try:
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if d not in (".git", "venv", "node_modules", "__pycache__")]
+            for fname in files:
+                if suffixes and not fname.lower().endswith(suffixes):
+                    continue
+                fp = os.path.join(root, fname)
+                try:
+                    mt = os.path.getmtime(fp)
+                    if newest is None or mt > newest:
+                        newest = mt
+                except OSError:
+                    pass
+    except OSError:
+        return None
+    if newest is None:
+        try:
+            newest = os.path.getmtime(path)
+        except OSError:
+            return None
+    return newest
+
+
+def _count_lance_rows(db_path: str) -> int | None:
+    """Return indexed chunk count when a real LanceDB table exists; None for empty/mock dirs."""
+    if not db_path or not os.path.isdir(db_path):
+        return None
+    try:
+        has_table = any(name.endswith(".lance") for name in os.listdir(db_path))
+    except OSError:
+        return None
+    if not has_table:
+        return None
+    try:
+        if _current_dir not in sys.path:
+            sys.path.insert(0, _current_dir)
+        from lance_backend import VectorBackend
+
+        backend = VectorBackend(path=db_path)
+        if getattr(backend, "table", None) is not None:
+            return int(backend.table.count_rows())
+    except Exception:
+        return None
+    return None
+
+
+def _get_db_freshness(
+    db_path: str | None,
+    workspace_path: str | None = None,
+    *,
+    stale_grace_seconds: int = 300,
+) -> dict:
+    """Collect lightweight (<5ms) freshness & staleness metadata for provenance headers (#187)."""
+    meta = {"chunks": None, "indexed_age": None, "stale": False}
+    if not db_path or not os.path.isdir(db_path):
+        return meta
+
+    db_mtime = _latest_mtime_under(db_path)
+    if db_mtime is not None:
+        meta["indexed_age"] = _format_relative_age(db_mtime)
+
+    meta["chunks"] = _count_lance_rows(db_path)
+
+    ws = workspace_path
+    if not ws:
+        norm = os.path.normpath(db_path)
+        if os.path.basename(norm) == "memory_lance" and os.path.basename(os.path.dirname(norm)) == "joshua_os":
+            ws = os.path.dirname(os.path.dirname(norm))
+
+    if ws and db_mtime is not None:
+        doc_mtimes = []
+        handoff = os.path.join(ws, "HANDOFF.md")
+        mt_h = _latest_mtime_under(handoff)
+        if mt_h is not None:
+            doc_mtimes.append(mt_h)
+        wiki_dir = os.path.join(ws, "memory-wiki")
+        mt_w = _latest_mtime_under(wiki_dir, suffixes=(".md",))
+        if mt_w is not None:
+            doc_mtimes.append(mt_w)
+        if doc_mtimes and max(doc_mtimes) > (db_mtime + stale_grace_seconds):
+            meta["stale"] = True
+
+    return meta
+
+
+def _record_mcp_telemetry(
+    *,
+    query: str,
+    hits: int,
+    latency_ms: int,
+    db_path: str | None,
+    workspace_path: str | None,
+    top_k: int,
+    top_score: float = 0.0,
+    fail_closed: bool = False,
+) -> None:
+    try:
+        if _current_dir not in sys.path:
+            sys.path.insert(0, _current_dir)
+        from mcp_telemetry import record_query
+
+        record_query(
+            via="mcp",
+            query=query,
+            hits=hits,
+            latency_ms=latency_ms,
+            db_path=db_path,
+            project=workspace_path if workspace_path and not _is_home_or_fs_root(workspace_path) else None,
+            top_k=top_k,
+            top_score=top_score,
+            mode="hybrid",
+            fail_closed=fail_closed,
+        )
+    except Exception:
+        pass
+
+
+def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> str:
+    t0 = time.perf_counter()
     workspace_path = _resolve_workspace(ctx)
     db_path, subfolder_dbs, error = _resolve_db_path(workspace_path)
     if error:
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        _record_mcp_telemetry(
+            query=query,
+            hits=0,
+            latency_ms=elapsed_ms,
+            db_path=None,
+            workspace_path=workspace_path,
+            top_k=top_k,
+            fail_closed=True,
+        )
         return _fail_closed(workspace_path, error)
 
     # One shared engine: always import the code that is actually running this server.
@@ -182,14 +331,41 @@ def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
             results.sort(key=lambda r: r.get("score", 0.0), reverse=True)
             results = results[:top_k]
             db_label = "[umbrella] " + ", ".join(name for name, _ in subfolder_dbs)
+            freshness = {"chunks": None, "indexed_age": None, "stale": False}
         else:
             results = perform_search(query, top_k=top_k, db_path=db_path)
             db_label = db_path
+            freshness = _get_db_freshness(db_path, workspace_path=workspace_path)
+
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        top_score = max((float(r.get("score", 0.0) or 0.0) for r in (results or [])), default=0.0)
+        _record_mcp_telemetry(
+            query=query,
+            hits=len(results or []),
+            latency_ms=elapsed_ms,
+            db_path=db_path or db_label,
+            workspace_path=workspace_path,
+            top_k=top_k,
+            top_score=top_score,
+            fail_closed=False,
+        )
+
+        meta_parts = [f"DB: {db_label}"]
+        if freshness.get("chunks") is not None:
+            meta_parts.append(f"Chunks: {freshness['chunks']}")
+        if freshness.get("indexed_age"):
+            meta_parts.append(f"Indexed: {freshness['indexed_age']}")
+        provenance_line = " | ".join(meta_parts)
+        stale_note = (
+            "[NOTE] Project docs updated after last index — run './aim index' to refresh.\n"
+            if freshness.get("stale")
+            else ""
+        )
 
         if not results:
-            return f"No fragments found for query: '{query}' (DB: {db_label})"
+            return f"No fragments found for query: '{query}' ({provenance_line})\n{stale_note}".rstrip()
 
-        output = f"--- LanceDB Search Results for: '{query}' ---\nDB: {db_label}\n\n"
+        output = f"--- LanceDB Search Results for: '{query}' ---\n{provenance_line}\n{stale_note}\n"
         for i, res in enumerate(results, 1):
             source = res.get('filename') or res.get('source_db') or res.get('session_id') or 'Unknown'
             content = res.get('content', '')
@@ -201,6 +377,31 @@ def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
     except Exception as e:
         traceback.print_exc()
         return f"Retrieval Error: {str(e)}"
+
+
+@mcp.tool()
+def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
+    """Recall this project's institutional memory (wiki pages, architectural decisions, operational mandates, and indexed docs) using hybrid semantic + BM25 search.
+
+    Prefer this tool FIRST before grepping files whenever answering 'why did we...',
+    'what happened with issue #X', or cross-file architectural/protocol questions.
+
+    Args:
+        query: Natural-language question or keywords to search across project memory.
+        top_k: Maximum ranked memory fragments to return (default 10).
+    """
+    return _execute_memory_search(query=query, top_k=top_k, ctx=ctx)
+
+
+@mcp.tool()
+def recall_memory(query: str, top_k: int = 10, ctx: Context = None) -> str:
+    """Alias for search_lancedb: recall this project's architectural decisions, wiki lore, and operational mandates via hybrid semantic + BM25 search.
+
+    Args:
+        query: Natural-language question or keywords to recall from project memory.
+        top_k: Maximum ranked memory fragments to return (default 10).
+    """
+    return _execute_memory_search(query=query, top_k=top_k, ctx=ctx)
 
 
 def main():
