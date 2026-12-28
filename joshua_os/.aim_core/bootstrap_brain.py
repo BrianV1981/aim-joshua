@@ -68,8 +68,10 @@ def _load_existing_vector_map(backend) -> dict:
             meta = json.loads(row.get("metadata") or "{}")
             if isinstance(meta, dict) and meta.get("sha256") and sid:
                 cache[(sid, str(meta["sha256"]))] = vec_f
-        except Exception:
-            pass
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("bootstrap_brain._load_existing_vector_cache", exc)
     return cache
 
 
@@ -243,8 +245,10 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
         if os.path.exists(lock_path):
             try:
                 os.unlink(lock_path)
-            except OSError:
-                pass
+            except OSError as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("bootstrap_brain.unlock_cleanup", exc)
 
     print("\n[SUCCESS] Bootstrap complete.")
     print(f"      -> New Fragments:   {new_fragments}")

@@ -78,8 +78,10 @@ def _lance_write_lock(db_path: str):
                     import fcntl
 
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except Exception:
-                pass
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("lance_backend._lance_write_lock.unlock", exc)
         fh.close()
 
 
@@ -212,8 +214,10 @@ def rebuild_fts_index(table, column="content"):
 
         table.create_index(column, config=FTS(with_position=True), replace=True)
         return
-    except (ImportError, TypeError, AttributeError):
-        pass
+    except (ImportError, TypeError, AttributeError) as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("lance_backend.rebuild_fts_index.tantivy_fallback", exc)
     table.create_fts_index(column, replace=True)
 
 
@@ -244,8 +248,10 @@ class VectorBackend:
                     try:
                         t = self.db.open_table(self.table_name)
                         rebuild_fts_index(t, "content")
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        from aim_logging import log_swallowed
+
+                        log_swallowed("lance_backend.ensure_table.rebuild_fts", exc)
 
     def get_table(self):
         self.ensure_table()
@@ -371,8 +377,10 @@ class VectorBackend:
 
             try:
                 rebuild_fts_index(table, "content")
-            except Exception:
-                pass
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("lance_backend.upsert_fragments.rebuild_fts", exc)
 
             total = table.count_rows()
             print(f"[SUCCESS] Upserted {len(records)} fragments ({total} total) and rebuilt FTS index once.")
@@ -425,8 +433,10 @@ class VectorBackend:
                         t = mem_db.create_table(table_name, data=dataset)
                         try:
                             rebuild_fts_index(t, "content")
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            from aim_logging import log_swallowed
+
+                            log_swallowed("lance_backend.search_cartridge.rebuild_fts", exc)
                     else:
                         t = mem_db.open_table(table_name)
 

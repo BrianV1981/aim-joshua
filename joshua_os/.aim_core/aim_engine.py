@@ -377,8 +377,10 @@ def rollback(root: str | None = None) -> dict:
         from bootstrap_install import repair_venv_shebangs
 
         repair_venv_shebangs(dest_os)
-    except Exception:
-        pass
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("aim_engine.sync_engine.repair_venv_shebangs", exc)
 
     version = installed_version(resolved)
     metadata = {

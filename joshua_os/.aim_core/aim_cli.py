@@ -41,6 +41,11 @@ if src_dir not in sys.path:
     sys.path.insert(0, src_dir)
 
 from config_utils import CONFIG, OS_ROOT, PROJECT_ROOT, resolve_venv_python
+try:
+    from aim_logging import log_swallowed
+except ImportError:
+    def log_swallowed(context, exc, **_kwargs):
+        return None
 
 BASE_DIR = PROJECT_ROOT
 OS_DIR = OS_ROOT
@@ -145,8 +150,8 @@ def cmd_doctor(args):
         print(f"{tag} Shared MCP Engine: {engine['version']} ({engine['root']})")
         if not engine["installed"]:
             print("       Run './aim engine sync' to install one shared MCP engine for all projects.")
-    except Exception:
-        pass
+    except Exception as exc:
+        log_swallowed("aim_cli.cmd_doctor.engine_status", exc)
 
 
 def cmd_engine(args):
@@ -414,8 +419,8 @@ def cmd_prune_remote(args):
             try:
                 pr_data = json.loads(pr_result.stdout)
                 open_prs = {pr["headRefName"] for pr in pr_data}
-            except Exception:
-                pass
+            except Exception as exc:
+                log_swallowed("aim_cli.cmd_prune_remote.parse_open_prs", exc)
         else:
             if getattr(args, "confirm", False):
                 print("[ERROR] Could not fetch open PRs from GitHub. Aborting unsafe remote prune.", file=sys.stderr)
@@ -749,8 +754,8 @@ def is_upstream_engine_repo(project_root):
         )
         if res.returncode == 0 and "aim-joshua" in res.stdout.strip():
             return True
-    except Exception:
-        pass
+    except Exception as exc:
+        log_swallowed("aim_cli._is_upstream_aim_joshua_repo", exc)
     return False
 
 
@@ -1299,8 +1304,8 @@ def cmd_update(args):
         elif os.path.isfile(stale_path):
             try:
                 os.remove(stale_path)
-            except OSError:
-                pass
+            except OSError as exc:
+                log_swallowed("aim_cli.cmd_update.prune_stale_file", exc)
 
     if not skip_deps:
         print("[*] Rebuilding dependencies...")
@@ -1361,10 +1366,10 @@ def ensure_hooks_mapped():
                 import aim_init
 
                 aim_init.register_hooks()
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as exc:
+                log_swallowed("aim_cli.ensure_hooks_upgraded.register_hooks", exc)
+    except Exception as exc:
+        log_swallowed("aim_cli.ensure_hooks_upgraded", exc)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1694,8 +1699,8 @@ def _ensure_utf8_stdio() -> None:
         if callable(reconf):
             try:
                 reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as exc:
+                log_swallowed("aim_cli._ensure_utf8_stdio", exc)
 
 
 def main():

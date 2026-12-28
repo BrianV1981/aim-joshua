@@ -53,6 +53,7 @@ py-modules = [
     "aim_doctor",
     "aim_engine",
     "aim_init",
+    "aim_logging",
     "aim_projects",
     "aim_router",
     "aim_vault",

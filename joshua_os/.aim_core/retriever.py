@@ -30,8 +30,10 @@ def get_active_aim_root(db_path=None):
         configured_path = getattr(lance_backend, "LANCE_DB_PATH", None)
         if configured_path:
             return os.path.dirname(os.path.abspath(configured_path))
-    except Exception:
-        pass
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("retriever.get_active_aim_root", exc)
     return AIM_ROOT
 
 
@@ -67,8 +69,10 @@ def get_aggregated_knowledge_map(db_path=None):
                     "filename": group.iloc[0].get("source_db", "live_session"),
                     "fragments": len(group),
                 })
-    except Exception:
-        pass
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("retriever.get_index_map.live_lance", exc)
 
     # 2. Query ROM (Parquet Cartridges)
     cartridges_dir = os.path.join(get_active_aim_root(db_path=db_path), "archive", "cartridges")
@@ -90,8 +94,10 @@ def get_aggregated_knowledge_map(db_path=None):
                             "filename": os.path.basename(parquet_file),
                             "fragments": len(group),
                         })
-            except Exception:
-                pass
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("retriever.get_index_map.cartridge", exc)
 
     return k_map
 
@@ -280,8 +286,10 @@ def _ensure_utf8_stdio() -> None:
         if callable(reconf):
             try:
                 reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("retriever._ensure_utf8_stdio", exc)
 
 
 def main():
@@ -324,8 +332,10 @@ def main():
             mode="hybrid",
             fail_closed=False,
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("retriever.perform_search.telemetry", exc)
 
     if args.json:
         print(json.dumps(results, indent=2))

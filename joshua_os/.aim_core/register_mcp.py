@@ -177,8 +177,10 @@ def _extract_existing_toml_entry(text: str) -> tuple[str | None, str | None]:
                 args = entry.get("args") or []
                 script = args[0] if isinstance(args, list) and args else None
                 return (str(cmd) if cmd else None, str(script) if script else None)
-        except Exception:
-            pass
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("register_mcp.read_registered_mcp_command", exc)
 
     m = _TOML_SECTION_RE.search(text)
     if not m:

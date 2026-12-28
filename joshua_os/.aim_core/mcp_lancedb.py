@@ -189,8 +189,10 @@ def _latest_mtime_under(path: str, *, suffixes: tuple[str, ...] | None = None) -
                     mt = os.path.getmtime(fp)
                     if newest is None or mt > newest:
                         newest = mt
-                except OSError:
-                    pass
+                except OSError as exc:
+                    from aim_logging import log_swallowed
+
+                    log_swallowed("mcp_lancedb._newest_mtime_in_paths.file", exc)
     except OSError:
         return None
     if newest is None:
@@ -291,8 +293,10 @@ def _record_mcp_telemetry(
             mode="hybrid",
             fail_closed=fail_closed,
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("mcp_lancedb.search_lancedb.telemetry", exc)
 
 
 def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> str:
