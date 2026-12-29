@@ -169,7 +169,7 @@ J.O.S.H.U.A. separates its cross-platform **Universal Core** from optional **POS
 
 ---
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) *(see [NOTICE](NOTICE) for trademark & attribution boundaries)*
 ☕ **Support the project:** [Buy Me a Coffee](https://buymeacoffee.com/brianv1981)
 
 ---
