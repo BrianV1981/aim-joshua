@@ -92,3 +92,16 @@ def test_apache2_license_and_notice_metadata():
     with open(os.path.join(AIM_ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
         workflow = fh.read()
     assert "SHA256SUMS.txt" in workflow
+
+
+def test_release_workflow_generates_install_and_sha256_release_notes():
+    """#202: release.yml must render structured PyPI install, SHA256SUMS verification, and quickstart release notes."""
+    with open(os.path.join(AIM_ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
+        workflow = fh.read()
+    assert "RELEASE_NOTES.md" in workflow
+    assert "pip install --upgrade aim-joshua==" in workflow
+    assert "sha256sum -c SHA256SUMS.txt" in workflow
+    assert "aim doctor" in workflow
+    assert "https://github.com/BrianV1981/aim-ecosystem" in workflow
+    assert "--notes-file RELEASE_NOTES.md" in workflow
+    assert "--generate-notes" not in workflow

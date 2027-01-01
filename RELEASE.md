@@ -3,10 +3,10 @@
 ## Single Source of Truth (All 5 CI-Enforced Version Locations)
 Every SemVer release tag (`vX.Y.Z`) must keep all five version-stamped locations in lockstep:
 
-1. `/VERSION` — prefixed form, e.g. `v1.9.0`
+1. `/VERSION` — prefixed form, e.g. `v1.9.1`
 2. `/joshua_os/VERSION` — same prefixed value (`tests/test_cli.py` enforces root ↔ engine parity)
-3. `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.9.0` (`tests/test_packaging.py` & `.github/workflows/release.yml` enforce parity)
-4. `/joshua_os/joshua_os_docs/SCRIPT_MAP.md` (title line) & `/joshua_os/joshua_os_docs/*.md` manual version stamps — prefixed `v1.9.0` (`tests/test_docs_sync.py` enforces parity)
+3. `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.9.1` (`tests/test_packaging.py` & `.github/workflows/release.yml` enforce parity)
+4. `/joshua_os/joshua_os_docs/SCRIPT_MAP.md` (title line) & `/joshua_os/joshua_os_docs/*.md` manual version stamps — prefixed `v1.9.1` (`tests/test_docs_sync.py` enforces parity)
 5. `/CHANGELOG.md` — section header `## [vX.Y.Z] - YYYY-MM-DD` (`tests/test_cli.py::test_semver_ga_posture` enforces parity)
 
 Whenever `AGENTS.md` or any file under `joshua_os/joshua_os_docs/` changes, you **must** also re-bake `/joshua_os/assets/default_lance` before committing (`tests/test_docs_sync.py::test_default_lance_seed_synced_with_agents_and_manuals` enforces seed parity):

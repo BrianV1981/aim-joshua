@@ -127,14 +127,136 @@ jobs:
           print(Path("SHA256SUMS.txt").read_text(encoding="utf-8"))
           PY
 
+      - name: Generate RELEASE_NOTES.md
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"].strip()
+          ver = tag.lstrip("v")
+          sha_block = Path("SHA256SUMS.txt").read_text(encoding="utf-8").strip()
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8") if Path("CHANGELOG.md").is_file() else ""
+          section = ""
+          header_re = re.compile(rf"^## \[{re.escape(tag)}\][^\n]*\n", re.MULTILINE)
+          m = header_re.search(changelog)
+          if m:
+              rest = changelog[m.end():]
+              next_m = re.search(r"^## \[", rest, re.MULTILINE)
+              section = (rest[: next_m.start()] if next_m else rest).strip()
+          if not section:
+              section = f"- Release `{tag}` of `aim-joshua` (`{ver}`)."
+
+          prev_tag = ""
+          try:
+              tags_out = subprocess.check_output(
+                  ["git", "tag", "--sort=-version:refname"], text=True
+              ).splitlines()
+              for cand in tags_out:
+                  c = cand.strip()
+                  if c and c != tag and c.startswith("v"):
+                      prev_tag = c
+                      break
+          except Exception:
+              prev_tag = ""
+
+          compare_line = (
+              f"- **Full Changelog:** https://github.com/BrianV1981/aim-joshua/compare/{prev_tag}...{tag}"
+              if prev_tag
+              else f"- **Release Tag:** https://github.com/BrianV1981/aim-joshua/releases/tag/{tag}"
+          )
+
+          notes = "\n".join(
+              [
+                  f"## J.O.S.H.U.A. `{tag}` — CLI-Agnostic OS Brain for A.I.M. Agents",
+                  "",
+                  "### 1. Install from PyPI (`pip` / `uvx`)",
+                  "",
+                  "```bash",
+                  f"python3 -m pip install --upgrade aim-joshua=={ver}",
+                  "aim --help",
+                  "aim doctor",
+                  "",
+                  "# Or launch the LanceDB MCP server on demand via uvx",
+                  f"uvx --from aim-joshua=={ver} aim-joshua-mcp",
+                  "```",
+                  "",
+                  "---",
+                  "",
+                  "### 2. Verify Release Asset Checksums (`SHA256SUMS.txt`)",
+                  "",
+                  "```text",
+                  sha_block,
+                  "```",
+                  "",
+                  "```bash",
+                  "# Linux / WSL",
+                  "sha256sum -c SHA256SUMS.txt",
+                  "",
+                  "# macOS",
+                  "shasum -a 256 -c SHA256SUMS.txt",
+                  "```",
+                  "",
+                  "```powershell",
+                  "# Windows 10/11 (PowerShell)",
+                  "Get-Content .\\SHA256SUMS.txt",
+                  f"Get-FileHash .\\aim_joshua-{ver}-py3-none-any.whl, .\\aim_joshua-{ver}.tar.gz, .\\aim-joshua-{tag}.zip -Algorithm SHA256",
+                  "```",
+                  "",
+                  "---",
+                  "",
+                  "### 3. Project Exoskeleton Quickstart & Existing Workspace Upgrade",
+                  "",
+                  "```bash",
+                  "# New project install (Linux / macOS / WSL)",
+                  "mkdir -p ~/my-project && cd ~/my-project",
+                  f"curl -fsSL https://raw.githubusercontent.com/BrianV1981/aim-joshua/{tag}/joshua_os/install.sh | AIM_INSTALL_REF={tag} bash",
+                  "./aim doctor && ./aim index",
+                  "",
+                  "# Upgrade an existing J.O.S.H.U.A. workspace (fail-closed SHA-256 verified)",
+                  f"./aim update --ref {tag}",
+                  "```",
+                  "",
+                  "```powershell",
+                  "# New project install (Windows 10/11 PowerShell)",
+                  'New-Item -ItemType Directory -Force "$HOME\\my-project" | Set-Location',
+                  f'$env:AIM_INSTALL_REF = "{tag}"',
+                  f"irm https://raw.githubusercontent.com/BrianV1981/aim-joshua/{tag}/joshua_os/install.ps1 | iex",
+                  ".\\aim.ps1 doctor",
+                  "```",
+                  "",
+                  "---",
+                  "",
+                  f"### 4. What's New in `{tag}`",
+                  "",
+                  section,
+                  "",
+                  "---",
+                  "",
+                  "### 5. Ecosystem & Links",
+                  "",
+                  "- **A.I.M. Ecosystem Hub:** https://github.com/BrianV1981/aim-ecosystem",
+                  f"- **PyPI Package:** https://pypi.org/project/aim-joshua/{ver}/",
+                  compare_line,
+                  "",
+              ]
+          )
+          Path("RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+          print(f"Generated RELEASE_NOTES.md ({len(notes)} bytes)")
+          PY
+
       - name: Create or update GitHub Release idempotently
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release-assets/* SHA256SUMS.txt --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
           else
             gh release create "$GITHUB_REF_NAME" release-assets/* SHA256SUMS.txt \
               --title "$GITHUB_REF_NAME" \
-              --generate-notes
+              --notes-file RELEASE_NOTES.md
           fi
