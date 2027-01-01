@@ -267,7 +267,13 @@ def cmd_jack_in(args):
 def cmd_unplug(args):
     """Dispatches to aim_exchange.py unplug."""
     keyword = getattr(args, "keyword", None)
-    unplug_args = ["unplug", keyword] if keyword else ["unplug"] + sys.argv[2:]
+    unplug_args = ["unplug"]
+    if getattr(args, "prefix", False):
+        unplug_args.append("--prefix")
+    if keyword:
+        unplug_args.append(keyword)
+    else:
+        unplug_args.extend(sys.argv[2:])
     _run_script(os.path.join(AIM_CORE_DIR, "plugins", "datajack", "aim_exchange.py"), unplug_args)
 
 

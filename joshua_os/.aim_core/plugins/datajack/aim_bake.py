@@ -16,9 +16,19 @@ def bake_cartridge(target_dir, output_file, author="Unknown", version="1.0.0", d
     print(f"\n--- A.I.M. DATAJACK FOUNDRY (Native Parquet ROM) ---")
 
     try:
-        from plugins.datajack.forensic_utils import _resolve_active_embedding_settings, chunk_text, get_embedding
+        from plugins.datajack.forensic_utils import (
+            _resolve_active_embedding_settings,
+            chunk_text,
+            get_active_embed_model_id,
+            get_embedding,
+        )
     except ImportError:
-        from forensic_utils import _resolve_active_embedding_settings, chunk_text, get_embedding
+        from forensic_utils import (
+            _resolve_active_embedding_settings,
+            chunk_text,
+            get_active_embed_model_id,
+            get_embedding,
+        )
     import urllib.parse
     import urllib.request
 
@@ -53,6 +63,7 @@ def bake_cartridge(target_dir, output_file, author="Unknown", version="1.0.0", d
     fragments_added = 0
     records = []
     target_abs = os.path.abspath(target_dir)
+    active_embed_model = get_active_embed_model_id()
 
     for root, _, files in sorted(os.walk(target_dir)):
         for file in sorted(files):
@@ -72,21 +83,38 @@ def bake_cartridge(target_dir, output_file, author="Unknown", version="1.0.0", d
                 session_id = f"factory-{rel_path}"
                 now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-                for chunk in chunks:
+                for chunk_idx, chunk in enumerate(chunks):
                     vec = get_embedding(chunk)
-                    if vec and len(vec) == 768:
-                        records.append({
-                            "fragment_id": fragments_added + 1,
-                            "session_id": session_id,
-                            "type": "factory_export",
-                            "content": chunk,
-                            "timestamp": now_iso,
-                            "metadata": json.dumps({"author": author, "version": version, "description": description, "source": rel_path}),
-                            "parent_id": None,
-                            "source_db": os.path.basename(output_path),
-                            "vector": vec
-                        })
-                        fragments_added += 1
+                    if not vec or len(vec) != 768 or not any(float(v) != 0.0 for v in vec):
+                        print(
+                            f"[ERROR] Embedding failed for chunk {chunk_idx + 1}/{len(chunks)} in '{rel_path}'. "
+                            "Aborting cartridge bake fail-closed so no chunks are silently dropped.",
+                            file=sys.stderr,
+                        )
+                        sys.exit(1)
+                    records.append({
+                        "fragment_id": fragments_added + 1,
+                        "session_id": session_id,
+                        "type": "factory_export",
+                        "content": chunk,
+                        "timestamp": now_iso,
+                        "metadata": json.dumps(
+                            {
+                                "author": author,
+                                "version": version,
+                                "description": description,
+                                "source": rel_path,
+                                "chunk": chunk_idx,
+                                "total": len(chunks),
+                                "embed_model": active_embed_model,
+                                "embed_dim": 768,
+                            }
+                        ),
+                        "parent_id": None,
+                        "source_db": os.path.basename(output_path),
+                        "vector": [float(x) for x in vec],
+                    })
+                    fragments_added += 1
                         
     if fragments_added == 0:
         print("[ERROR] No valid documentation files found in target directory.")

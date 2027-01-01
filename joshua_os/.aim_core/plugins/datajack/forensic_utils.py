@@ -6,7 +6,24 @@ import sys
 import sqlite3
 import struct
 import math
-from google import genai
+
+_GENAI_MODULE = None
+
+
+def _get_genai():
+    """Lazy-load google.genai on demand to avoid +2.2s cold-start import overhead (#196)."""
+    global _GENAI_MODULE
+    if _GENAI_MODULE is None:
+        from google import genai as _genai
+
+        _GENAI_MODULE = _genai
+    return _GENAI_MODULE
+
+
+def __getattr__(name: str):
+    if name == "genai":
+        return _get_genai()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # --- CONFIGURATION (Dynamic Load) ---
 from config_utils import CONFIG, AIM_ROOT, PROJECT_ROOT, CONFIG_PATH
@@ -166,7 +183,8 @@ def get_embedding(text, task_type='RETRIEVAL_DOCUMENT', models_config=None):
             sys.stderr.write("Error: Google API Key not found in keyring.\n")
             return None
         try:
-            client = genai.Client(api_key=api_key)
+            genai_mod = globals().get("genai") or _get_genai()
+            client = genai_mod.Client(api_key=api_key)
             embed_model = provider_model or "gemini-embedding-001"
             result = client.models.embed_content(
                 model=embed_model,

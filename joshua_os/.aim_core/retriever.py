@@ -77,12 +77,12 @@ def get_aggregated_knowledge_map(db_path=None):
         "session_history": [],
     }
 
-    from lance_backend import VectorBackend
+    from lance_backend import get_cached_vector_backend
 
     # 1. Query RAM (memory_lance) via projected PyArrow columns (never loading 768-dim vectors)
     categories = ("foundation_knowledge", "expert_knowledge", "session_history")
     try:
-        backend = VectorBackend(path=db_path)
+        backend = get_cached_vector_backend(db_path)
         table = backend.get_table()
         rows = backend._projected_rows(table, ("type", "session_id", "source_db"))
         grouped: dict[str, dict[str, dict]] = {c: {} for c in categories}
@@ -167,126 +167,220 @@ def print_knowledge_map(db_path=None):
     print("\nUse './aim search \"<filename>\" --full' to surgically recall specific keys.")
 
 
-def expand_sandwich_context(results, db_path=None):
-    expanded_results = []
-    seen_ids = set()
-
-    import lancedb
-    import pyarrow.dataset as ds
-    from lance_backend import VectorBackend, list_lance_tables, sql_quote
-
-    backend = VectorBackend(path=db_path)
+def _parse_chunk_index(metadata_raw) -> int | None:
+    if not metadata_raw:
+        return None
+    if isinstance(metadata_raw, dict):
+        val = metadata_raw.get("chunk")
+        return int(val) if isinstance(val, int) and not isinstance(val, bool) else None
     try:
-        table = backend.get_table()
+        parsed = json.loads(str(metadata_raw))
+        if isinstance(parsed, dict):
+            val = parsed.get("chunk")
+            if isinstance(val, int) and not isinstance(val, bool):
+                return int(val)
     except Exception:
-        table = None
+        return None
+    return None
 
-    mem_db = lancedb.connect("memory://")
+
+def _row_primary_id(row: dict) -> int | None:
+    fid = row.get("fragment_id")
+    if fid is None:
+        fid = row.get("sqlite_id")
+    if fid is None:
+        return None
+    try:
+        return int(fid)
+    except (TypeError, ValueError):
+        return None
+
+
+def expand_sandwich_context(results, db_path=None, *, max_results: int | None = None):
+    """
+    Batched Sandwich Context Expansion (#196):
+    1. Pre-slices top candidates and stops once `max_results` expanded hits are assembled.
+    2. Batches all session lookups into ONE projected query per source (never loading 768-dim vectors)
+       using cached `VectorBackend` and cached Parquet `memory://` tables (#155).
+    3. Uses contiguous document chunk order (`metadata.chunk`) when available so `#154` incremental
+       `global_max + k` fragment IDs never stitch out-of-order neighbors.
+    4. Never overwrites `res["content"]` with `""` on lookup misses.
+    """
+    if not results:
+        return []
+
+    from lance_backend import get_cached_cartridge_table, get_cached_vector_backend, sql_quote
+
+    expandable_types = ("session_history", "expert_knowledge", "foundation_knowledge", "factory_export")
+    candidates = (
+        results[: max(int(max_results) * 3, int(max_results) + 6)]
+        if max_results is not None and max_results > 0
+        else list(results)
+    )
+
     active_aim_root = get_active_aim_root(db_path=db_path)
 
-    def query_fragments(source_db, cond_str):
-        if source_db and source_db.endswith(".parquet"):
-            parquet_path = os.path.join(active_aim_root, "archive", "cartridges", source_db)
-            if not os.path.exists(parquet_path):
-                return []
+    def _source_key_for(res_item: dict) -> str:
+        src = str(res_item.get("filename") or res_item.get("source") or "")
+        return os.path.basename(src) if src.endswith(".parquet") else "__ram__"
+
+    sessions_by_source: dict[str, set[str]] = {}
+    for res in candidates:
+        if res.get("type") not in expandable_types:
+            continue
+        sid = str(res.get("session_id") or "")
+        if not sid:
+            continue
+        sessions_by_source.setdefault(_source_key_for(res), set()).add(sid)
+
+    # Indexed lookup per (source_key, session_id)
+    by_id_map: dict[tuple[str, str], dict[int, dict]] = {}
+    by_parent_chunk_map: dict[tuple[str, str], dict[tuple[object, int], dict]] = {}
+    by_parent_id_map: dict[tuple[str, str], dict[tuple[object, int], dict]] = {}
+
+    def _ingest_source_rows(source_key: str, tbl, sids: set[str]) -> None:
+        if tbl is None or not sids:
+            return
+        sid_list = sorted(sids)
+        avail_cols = [
+            c
+            for c in ("fragment_id", "sqlite_id", "session_id", "content", "metadata", "parent_id")
+            if c in tbl.schema.names
+        ]
+        for start in range(0, len(sid_list), 200):
+            batch = sid_list[start : start + 200]
+            cond = "session_id IN (" + ", ".join(sql_quote(s) for s in batch) + ")"
             try:
-                table_name = os.path.basename(parquet_path)
-                if table_name not in list_lance_tables(mem_db):
-                    dataset = ds.dataset(parquet_path)
-                    t = mem_db.create_table(table_name, data=dataset)
-                else:
-                    t = mem_db.open_table(table_name)
-                return t.search().where(cond_str).to_list()
+                q = tbl.search().where(cond)
+                if avail_cols:
+                    q = q.select(avail_cols)
+                rows = q.to_arrow().to_pylist()
             except Exception:
-                return []
+                continue
+            for row in rows:
+                sid = str(row.get("session_id") or "")
+                key = (source_key, sid)
+                rid = _row_primary_id(row)
+                pid = row.get("parent_id")
+                cidx = _parse_chunk_index(row.get("metadata"))
+                if rid is not None:
+                    by_id_map.setdefault(key, {})[rid] = row
+                    by_parent_id_map.setdefault(key, {})[(pid, rid)] = row
+                if cidx is not None:
+                    by_parent_chunk_map.setdefault(key, {})[(pid, cidx)] = row
+
+    for source_key, sids in sessions_by_source.items():
+        if source_key == "__ram__":
+            try:
+                ram_table = get_cached_vector_backend(db_path).get_table()
+            except Exception:
+                ram_table = None
+            _ingest_source_rows(source_key, ram_table, sids)
         else:
-            if table is None:
-                return []
-            try:
-                return table.search().where(cond_str).to_list()
-            except Exception:
-                return []
+            parquet_path = os.path.join(active_aim_root, "archive", "cartridges", source_key)
+            rom_table = get_cached_cartridge_table(parquet_path, build_fts=False)
+            _ingest_source_rows(source_key, rom_table, sids)
 
-    for res in results:
-        frag_id = int(res["id"])
-        session_id = str(res["session_id"])
-        quoted_sid = sql_quote(session_id)
-        parent_id = res["parent_id"]
-        source_db = res.get("filename") or res.get("source", "")
+    expanded_results = []
+    seen_ids: set[str] = set()
 
-        uid = f"{session_id}_{frag_id}"
-        if uid in seen_ids:
+    for res in candidates:
+        if max_results is not None and len(expanded_results) >= max_results:
+            break
+
+        raw_id = res.get("id")
+        try:
+            frag_id = int(raw_id) if raw_id is not None else 0
+        except (TypeError, ValueError):
+            frag_id = 0
+        session_id = str(res.get("session_id") or "")
+        parent_id = res.get("parent_id")
+        source_key = _source_key_for(res)
+        orig_content = res.get("content", "")
+
+        id_uid = f"{source_key}:{session_id}:id:{frag_id}"
+        res_chunk = _parse_chunk_index(res.get("metadata"))
+        if res_chunk is None:
+            stored_self = by_id_map.get((source_key, session_id), {}).get(frag_id)
+            if stored_self is not None:
+                res_chunk = _parse_chunk_index(stored_self.get("metadata"))
+        chunk_uid = (
+            f"{source_key}:{session_id}:p:{parent_id}:chunk:{res_chunk}"
+            if res_chunk is not None
+            else None
+        )
+
+        if id_uid in seen_ids or (chunk_uid is not None and chunk_uid in seen_ids):
             continue
 
-        if res["type"] not in ("session_history", "expert_knowledge", "foundation_knowledge"):
+        if res.get("type") not in expandable_types or not session_id:
             expanded_results.append(res)
-            seen_ids.add(uid)
+            seen_ids.add(id_uid)
+            if chunk_uid is not None:
+                seen_ids.add(chunk_uid)
             continue
 
-        if parent_id is not None:
-            pid = int(parent_id)
-            cond_parent = f"session_id = {quoted_sid} AND fragment_id = {pid}"
-            parent_rows = query_fragments(source_db, cond_parent)
-            if not parent_rows:
-                cond_parent = f"session_id = {quoted_sid} AND sqlite_id = {pid}"
-                parent_rows = query_fragments(source_db, cond_parent)
+        lookup_key = (source_key, session_id)
+        id_bucket = by_id_map.get(lookup_key, {})
+        pchunk_bucket = by_parent_chunk_map.get(lookup_key, {})
+        pid_bucket = by_parent_id_map.get(lookup_key, {})
 
-            parent_content = parent_rows[0]["content"] if parent_rows else ""
+        parent_norm = int(parent_id) if parent_id is not None else None
+        parent_content = ""
+        if parent_norm is not None:
+            parent_row = id_bucket.get(parent_norm)
+            if parent_row and parent_row.get("content"):
+                parent_content = str(parent_row["content"])
 
-            cond_adj = (
-                f"session_id = {quoted_sid} AND parent_id = {pid} "
-                f"AND fragment_id >= {frag_id - 1} AND fragment_id <= {frag_id + 1}"
-            )
-            adjacent = query_fragments(source_db, cond_adj)
-            if not adjacent:
-                cond_adj = (
-                    f"session_id = {quoted_sid} AND parent_id = {pid} "
-                    f"AND sqlite_id >= {frag_id - 1} AND sqlite_id <= {frag_id + 1}"
-                )
-                adjacent = query_fragments(source_db, cond_adj)
+        adjacent: list[dict] = []
+        if res_chunk is not None and pchunk_bucket:
+            for neighbor_c in (res_chunk - 1, res_chunk, res_chunk + 1):
+                nrow = pchunk_bucket.get((parent_norm, neighbor_c))
+                if nrow is None and parent_norm is None:
+                    nrow = pchunk_bucket.get((None, neighbor_c))
+                if nrow is not None:
+                    adjacent.append(nrow)
 
-            adjacent.sort(key=lambda x: x.get("fragment_id", x.get("sqlite_id", 0)))
+        if not adjacent and pid_bucket:
+            for neighbor_id in (frag_id - 1, frag_id, frag_id + 1):
+                nrow = pid_bucket.get((parent_norm, neighbor_id))
+                if nrow is not None:
+                    adjacent.append(nrow)
 
-            combined = []
-            if parent_content:
-                combined.append(f"[OVERARCHING PARENT SUMMARY]\n{parent_content}")
-            for r in adjacent:
-                combined.append(r["content"])
-                row_id = r.get("fragment_id", r.get("sqlite_id"))
-                seen_ids.add(f"{session_id}_{row_id}")
+        combined: list[str] = []
+        if parent_content:
+            combined.append(f"[OVERARCHING PARENT SUMMARY]\n{parent_content}")
 
-            res["content"] = "\n\n---\n\n".join(combined)
-            expanded_results.append(res)
+        for r in adjacent:
+            r_content = r.get("content")
+            if r_content:
+                combined.append(str(r_content))
+            rid = _row_primary_id(r)
+            if rid is not None:
+                seen_ids.add(f"{source_key}:{session_id}:id:{rid}")
+            rcidx = _parse_chunk_index(r.get("metadata"))
+            if rcidx is not None:
+                seen_ids.add(f"{source_key}:{session_id}:p:{parent_norm}:chunk:{rcidx}")
+
+        seen_ids.add(id_uid)
+        if chunk_uid is not None:
+            seen_ids.add(chunk_uid)
+
+        # Never blank res["content"] to "" when lookup misses (e.g. mocked rows or single-row stubs) (#196)
+        if combined:
+            res_copy = dict(res)
+            res_copy["content"] = "\n\n---\n\n".join(combined)
+            expanded_results.append(res_copy)
         else:
-            cond_adj = (
-                f"session_id = {quoted_sid} "
-                f"AND fragment_id >= {frag_id - 1} AND fragment_id <= {frag_id + 1}"
-            )
-            adjacent = query_fragments(source_db, cond_adj)
-            if not adjacent:
-                cond_adj = (
-                    f"session_id = {quoted_sid} "
-                    f"AND sqlite_id >= {frag_id - 1} AND sqlite_id <= {frag_id + 1}"
-                )
-                adjacent = query_fragments(source_db, cond_adj)
-
-            adjacent = [r for r in adjacent if r.get("parent_id") is None]
-            adjacent.sort(key=lambda x: x.get("fragment_id", x.get("sqlite_id", 0)))
-
-            combined = []
-            for r in adjacent:
-                combined.append(r["content"])
-                row_id = r.get("fragment_id", r.get("sqlite_id"))
-                seen_ids.add(f"{session_id}_{row_id}")
-
-            res["content"] = "\n\n---\n\n".join(combined)
-            expanded_results.append(res)
+            res_copy = dict(res)
+            res_copy["content"] = orig_content
+            expanded_results.append(res_copy)
 
     return expanded_results
 
 
 def perform_search_internal(query, top_k=10, session_filter=None, db_path=None):
-    from lance_backend import VectorBackend
+    from lance_backend import get_cached_vector_backend
 
     models_cfg = _resolve_query_models_config(db_path=db_path)
     try:
@@ -311,14 +405,14 @@ def perform_search_internal(query, top_k=10, session_filter=None, db_path=None):
         )
 
     try:
-        backend = VectorBackend(path=db_path)
+        backend = get_cached_vector_backend(db_path)
         results = backend.search(query_vec, query, top_k=top_k, session_filter=session_filter)
     except Exception as e:
-        traceback.print_exc()
+        traceback.print_exc(file=sys.stderr)
         print(f"\n[!] LanceDB Search Error: {e}", file=sys.stderr)
         results = []
 
-    results = expand_sandwich_context(results, db_path=db_path)
+    results = expand_sandwich_context(results, db_path=db_path, max_results=top_k)
     results.sort(key=lambda x: x.get("score", 0), reverse=True)
     return results[:top_k]
 

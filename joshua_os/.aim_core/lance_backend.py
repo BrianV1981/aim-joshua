@@ -8,6 +8,7 @@ import sqlite3
 import struct
 import sys
 import threading
+import time
 import traceback
 
 import lancedb
@@ -41,6 +42,29 @@ def sql_quote(value: str) -> str:
 _LANCE_LOCK_STATE = threading.local()
 
 
+def _acquire_windows_file_lock(
+    msvcrt_mod,
+    fd: int,
+    *,
+    timeout_sec: float = 60.0,
+    sleep_fn=time.sleep,
+    clock_fn=time.monotonic,
+) -> None:
+    """Acquire a 1-byte Windows advisory lock via non-blocking LK_NBLCK with a 60s backoff (#196)."""
+    deadline = clock_fn() + max(0.05, float(timeout_sec))
+    delay = 0.02
+    while True:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt_mod.locking(fd, msvcrt_mod.LK_NBLCK, 1)
+            return
+        except OSError:
+            if clock_fn() >= deadline:
+                raise
+            sleep_fn(delay)
+            delay = min(delay * 1.5, 0.25)
+
+
 @contextmanager
 def _lance_write_lock(db_path: str):
     """Cross-platform re-entrant advisory file lock serializing LanceDB table mutations and compactions."""
@@ -66,7 +90,7 @@ def _lance_write_lock(db_path: str):
                 fh.write(b"\x00")
                 fh.flush()
             fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            _acquire_windows_file_lock(msvcrt, fh.fileno(), timeout_sec=60.0)
             locked = True
         else:
             import fcntl
@@ -268,13 +292,175 @@ FRAGMENT_SCHEMA = pa.schema([
 ])
 
 
+_BACKEND_CACHE_LOCK = threading.RLock()
+_BACKEND_CACHE: dict[str, "VectorBackend"] = {}
+
+_CARTRIDGE_LOCK = threading.RLock()
+_CARTRIDGE_MEM_DB = None
+_CARTRIDGE_CACHE: dict[str, tuple[int, int, str, object]] = {}
+_CARTRIDGE_SEQ = 0
+
+
+def get_cached_vector_backend(path: str | None = None) -> "VectorBackend":
+    """Return a process-cached `VectorBackend` keyed by normalized path (#196)."""
+    target = path or LANCE_DB_PATH
+    norm_key = os.path.normcase(os.path.abspath(target))
+    with _BACKEND_CACHE_LOCK:
+        cached = _BACKEND_CACHE.get(norm_key)
+        if cached is not None and os.path.isdir(cached.path):
+            return cached
+        inst = VectorBackend(path=target)
+        _BACKEND_CACHE[norm_key] = inst
+        return inst
+
+
+def invalidate_vector_backend_cache(path: str | None = None) -> None:
+    """Invalidate cached `VectorBackend` instance(s)."""
+    with _BACKEND_CACHE_LOCK:
+        if path is None:
+            _BACKEND_CACHE.clear()
+        else:
+            _BACKEND_CACHE.pop(os.path.normcase(os.path.abspath(path)), None)
+
+
+def _drop_mem_table_safe(mem_db, table_name: str) -> None:
+    if mem_db is None or not table_name:
+        return
+    try:
+        if hasattr(mem_db, "drop_table"):
+            mem_db.drop_table(table_name)
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("lance_backend._drop_mem_table_safe", exc)
+
+
+def invalidate_cartridge_cache(parquet_path: str | None = None) -> None:
+    """Invalidate cached in-memory Parquet cartridge table(s) (#155, #196)."""
+    global _CARTRIDGE_MEM_DB
+    with _CARTRIDGE_LOCK:
+        if parquet_path is None:
+            for _, _, tbl_name, _ in list(_CARTRIDGE_CACHE.values()):
+                _drop_mem_table_safe(_CARTRIDGE_MEM_DB, tbl_name)
+            _CARTRIDGE_CACHE.clear()
+            return
+        norm_key = os.path.normcase(os.path.abspath(parquet_path))
+        entry = _CARTRIDGE_CACHE.pop(norm_key, None)
+        if entry is not None:
+            _drop_mem_table_safe(_CARTRIDGE_MEM_DB, entry[2])
+
+
+def _prune_missing_cartridges_in_dir(cartridges_dir: str) -> None:
+    norm_dir = os.path.normcase(os.path.abspath(cartridges_dir)).rstrip("/\\") + os.sep
+    with _CARTRIDGE_LOCK:
+        stale_keys = [
+            key
+            for key in list(_CARTRIDGE_CACHE.keys())
+            if key.startswith(norm_dir) and not os.path.isfile(key)
+        ]
+        for key in stale_keys:
+            entry = _CARTRIDGE_CACHE.pop(key, None)
+            if entry is not None:
+                _drop_mem_table_safe(_CARTRIDGE_MEM_DB, entry[2])
+
+
+def get_cached_cartridge_table(parquet_path: str, *, build_fts: bool = True):
+    """
+    Mount and cache a `.parquet` cartridge in process-shared `memory://` LanceDB
+    keyed by `(normalized_path, st_mtime_ns, st_size)` so repeated queries avoid
+    re-reading Parquet and rebuilding Tantivy FTS indexes (#155, #196).
+    """
+    global _CARTRIDGE_MEM_DB, _CARTRIDGE_SEQ
+    import pyarrow.dataset as ds
+
+    if not parquet_path or not os.path.isfile(parquet_path):
+        if parquet_path:
+            invalidate_cartridge_cache(parquet_path)
+        return None
+
+    try:
+        st = os.stat(parquet_path)
+    except OSError:
+        invalidate_cartridge_cache(parquet_path)
+        return None
+
+    norm_key = os.path.normcase(os.path.abspath(parquet_path))
+    with _CARTRIDGE_LOCK:
+        cached = _CARTRIDGE_CACHE.get(norm_key)
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[3]
+
+        if cached is not None:
+            _drop_mem_table_safe(_CARTRIDGE_MEM_DB, cached[2])
+            _CARTRIDGE_CACHE.pop(norm_key, None)
+
+        if _CARTRIDGE_MEM_DB is None:
+            _CARTRIDGE_MEM_DB = lancedb.connect("memory://")
+
+        _CARTRIDGE_SEQ += 1
+        digest = hashlib.sha1(norm_key.encode("utf-8")).hexdigest()[:10]
+        mem_table_name = f"rom_{_CARTRIDGE_SEQ}_{digest}"
+        dataset = ds.dataset(parquet_path)
+        tbl = _CARTRIDGE_MEM_DB.create_table(mem_table_name, data=dataset)
+        if build_fts and "content" in tbl.schema.names:
+            try:
+                rebuild_fts_index(tbl, "content")
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("lance_backend.search_cartridge.rebuild_fts", exc)
+        _CARTRIDGE_CACHE[norm_key] = (st.st_mtime_ns, st.st_size, mem_table_name, tbl)
+        return tbl
+
+
+def _extract_row_score(
+    row: dict,
+    *,
+    proper_nouns: list[str] | None = None,
+    apply_noun_boost: bool = False,
+) -> float:
+    """Normalize LanceDB score across hybrid (`score`/`_relevance_score`), FTS (`_score`), and vector (`_distance`) (#196)."""
+    if row.get("score") is not None:
+        val = float(row["score"])
+    elif row.get("_relevance_score") is not None:
+        val = float(row["_relevance_score"])
+    elif row.get("_score") is not None:
+        val = float(row["_score"])
+    elif row.get("_distance") is not None:
+        val = 1.0 / (1.0 + max(0.0, float(row["_distance"])))
+    else:
+        val = 0.0
+
+    if apply_noun_boost and proper_nouns and val > 0.0:
+        content_low = str(row.get("content", "")).lower()
+        if any(pn.lower() in content_low for pn in proper_nouns if pn):
+            val *= 1.5
+    return val
+
+
 class VectorBackend:
     def __init__(self, path=None):
         self.path = path or LANCE_DB_PATH
         self.db = lancedb.connect(self.path)
         self.table_name = "fragments"
+        self._cached_table = None
+        self._cached_versions_sig: tuple[int, int] | None = None
+
+    def _invalidate_table_cache(self) -> None:
+        self._cached_table = None
+        self._cached_versions_sig = None
+
+    def _versions_signature(self) -> tuple[int, int] | None:
+        versions_dir = os.path.join(self.path, f"{self.table_name}.lance", "_versions")
+        try:
+            st = os.stat(versions_dir)
+            return (st.st_mtime_ns, len(os.listdir(versions_dir)))
+        except OSError:
+            return None
 
     def ensure_table(self):
+        if self._versions_signature() is not None:
+            return
         if self.table_name not in list_lance_tables(self.db):
             with _lance_write_lock(self.path):
                 if self.table_name not in list_lance_tables(self.db):
@@ -286,10 +472,17 @@ class VectorBackend:
                         from aim_logging import log_swallowed
 
                         log_swallowed("lance_backend.ensure_table.rebuild_fts", exc)
+                    self._invalidate_table_cache()
 
     def get_table(self):
+        sig = self._versions_signature()
+        if self._cached_table is not None and sig is not None and sig == self._cached_versions_sig:
+            return self._cached_table
         self.ensure_table()
-        return self.db.open_table(self.table_name)
+        tbl = self.db.open_table(self.table_name)
+        self._cached_table = tbl
+        self._cached_versions_sig = self._versions_signature()
+        return tbl
 
     def _normalize_fragments(self, fragments, start_id=1):
         now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -314,6 +507,7 @@ class VectorBackend:
 
     def add_fragments(self, fragments, rebuild_fts=True):
         with _lance_write_lock(self.path):
+            self._invalidate_table_cache()
             table = self.get_table()
             current_id = table.count_rows() + 1
             records = self._normalize_fragments(fragments, start_id=current_id)
@@ -322,9 +516,11 @@ class VectorBackend:
                 table.add(records)
                 if rebuild_fts:
                     rebuild_fts_index(table, "content")
+                self._invalidate_table_cache()
                 print(
                     f"[SUCCESS] Added {len(records)} fragments to LanceDB RAM"
-                    + (" and rebuilt FTS index." if rebuild_fts else ".")
+                    + (" and rebuilt FTS index." if rebuild_fts else "."),
+                    file=sys.stderr,
                 )
 
     def _projected_rows(self, table, columns):
@@ -344,6 +540,7 @@ class VectorBackend:
         not performed here — ``aim clean`` owns ``optimize()``.
         """
         with _lance_write_lock(self.path):
+            self._invalidate_table_cache()
             self.ensure_table()
             table = self.db.open_table(self.table_name)
 
@@ -416,16 +613,30 @@ class VectorBackend:
 
                 log_swallowed("lance_backend.upsert_fragments.rebuild_fts", exc)
 
+            if compact_immediate:
+                try:
+                    table.optimize(cleanup_older_than=timedelta(seconds=0))
+                except Exception as exc:
+                    from aim_logging import log_swallowed
+
+                    log_swallowed("lance_backend.upsert_fragments.compact_immediate", exc)
+
+            self._invalidate_table_cache()
             total = table.count_rows()
-            print(f"[SUCCESS] Upserted {len(records)} fragments ({total} total) and rebuilt FTS index once.")
+            print(
+                f"[SUCCESS] Upserted {len(records)} fragments ({total} total) and rebuilt FTS index once.",
+                file=sys.stderr,
+            )
             return len(records)
 
     def compact(self, *, immediate=False):
         """Compact LanceDB manifests under the advisory write lock."""
         with _lance_write_lock(self.path):
+            self._invalidate_table_cache()
             tbl = self.get_table()
             retention = timedelta(seconds=0) if immediate else timedelta(minutes=5)
             tbl.optimize(cleanup_older_than=retention)
+            self._invalidate_table_cache()
             return True
 
     def search(self, query_vec, original_query, top_k=10, session_filter=None, session_id=None):
@@ -434,66 +645,72 @@ class VectorBackend:
 
         fts_query, proper_nouns = generate_tantivy_query(original_query)
         reranker = EntityIntersectionReranker(proper_nouns=proper_nouns)
+        candidate_limit = max(int(top_k) * 2, min(int(top_k) + 10, 30), 1)
 
         def execute_query(t):
+            boost_needed = False
             if query_vec is not None:
-                q = t.search(query_type="hybrid").rerank(reranker)
-                q = q.vector(query_vec)
                 if fts_query:
-                    q = q.text(fts_query)
+                    q = t.search(query_type="hybrid").rerank(reranker)
+                    q = q.vector(query_vec).text(fts_query)
+                else:
+                    # Stopword/symbol/Unicode-only queries produce an empty fts_query;
+                    # fall back to pure vector search instead of crashing hybrid search (#196).
+                    q = t.search(query_vec, query_type="vector")
+                    boost_needed = True
             else:
                 if not fts_query:
                     return []
                 q = t.search(fts_query, query_type="fts")
+                boost_needed = True
             if effective_session:
                 q = q.where(f"session_id = {sql_quote(effective_session)}")
-            return q.limit(max(100, top_k * 2)).to_list()
+            raw_rows = q.limit(candidate_limit).to_list()
+            for row in raw_rows:
+                row["score"] = _extract_row_score(
+                    row,
+                    proper_nouns=proper_nouns,
+                    apply_noun_boost=boost_needed,
+                )
+            return raw_rows
 
         results = execute_query(table)
 
-        # Federated Querying against Parquet ROMs
+        # Federated Querying against cached Parquet ROMs (#155, #196)
         active_root = os.path.dirname(os.path.abspath(self.path)) if self.path else AIM_ROOT
         cartridges_dir = os.path.join(active_root, "archive", "cartridges")
-        if os.path.exists(cartridges_dir):
+        if os.path.isdir(cartridges_dir):
             import glob
-            import pyarrow.dataset as ds
 
-            mem_db = lancedb.connect("memory://")
-            for parquet_file in glob.glob(os.path.join(cartridges_dir, "*.parquet")):
+            _prune_missing_cartridges_in_dir(cartridges_dir)
+            for parquet_file in sorted(glob.glob(os.path.join(cartridges_dir, "*.parquet"))):
                 try:
-                    table_name = os.path.basename(parquet_file)
-                    if table_name not in list_lance_tables(mem_db):
-                        dataset = ds.dataset(parquet_file)
-                        t = mem_db.create_table(table_name, data=dataset)
-                        try:
-                            rebuild_fts_index(t, "content")
-                        except Exception as exc:
-                            from aim_logging import log_swallowed
-
-                            log_swallowed("lance_backend.search_cartridge.rebuild_fts", exc)
-                    else:
-                        t = mem_db.open_table(table_name)
-
+                    t = get_cached_cartridge_table(parquet_file, build_fts=True)
+                    if t is None:
+                        continue
                     rom_results = execute_query(t)
+                    for rr in rom_results:
+                        if not rr.get("source_db"):
+                            rr["source_db"] = os.path.basename(parquet_file)
                     results.extend(rom_results)
                 except Exception as e:
-                    traceback.print_exc()
-                    print(f"[WARNING] Failed to search ROM {parquet_file}: {e}")
+                    traceback.print_exc(file=sys.stderr)
+                    print(f"[WARNING] Failed to search ROM {parquet_file}: {e}", file=sys.stderr)
 
-        results.sort(key=lambda x: x.get("score", 0), reverse=True)
-        results = results[: max(100, top_k * 2)]
+        results.sort(key=lambda x: float(x.get("score", 0.0) or 0.0), reverse=True)
+        results = results[:candidate_limit]
 
         formatted_results = []
         for r in results:
             formatted_results.append({
-                "id": r["fragment_id"],
-                "session_id": r["session_id"],
-                "type": r["type"],
-                "content": r["content"],
-                "timestamp": r["timestamp"],
-                "metadata": r["metadata"],
-                "parent_id": r["parent_id"],
-                "score": r.get("score", 0),
+                "id": r.get("fragment_id", 0),
+                "session_id": r.get("session_id", ""),
+                "type": r.get("type", ""),
+                "content": r.get("content", ""),
+                "timestamp": r.get("timestamp", ""),
+                "metadata": r.get("metadata", "{}"),
+                "parent_id": r.get("parent_id", None),
+                "score": float(r.get("score", 0.0) or 0.0),
                 "filename": r.get("source_db", ""),
             })
         return formatted_results

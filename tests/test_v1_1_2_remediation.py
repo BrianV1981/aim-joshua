@@ -582,7 +582,35 @@ def test_issue_134_parser_dispatch_parity_handoff_staged_and_datajack_roundtrip(
     consumer = tmp_path / "dj-node"
     (consumer / "joshua_os" / ".aim_core").mkdir(parents=True)
     cartridge_src = tmp_path / "demo_rom.parquet"
-    tbl = pa.table({"session_id": ["rom-1"], "content": ["Portable ROM knowledge"]})
+    rom_schema = pa.schema(
+        [
+            pa.field("fragment_id", pa.int64()),
+            pa.field("session_id", pa.string()),
+            pa.field("type", pa.string()),
+            pa.field("content", pa.string()),
+            pa.field("timestamp", pa.string()),
+            pa.field("metadata", pa.string()),
+            pa.field("parent_id", pa.int64()),
+            pa.field("source_db", pa.string()),
+            pa.field("vector", pa.list_(pa.float32(), 768)),
+        ]
+    )
+    tbl = pa.Table.from_pylist(
+        [
+            {
+                "fragment_id": 1,
+                "session_id": "rom-1",
+                "type": "factory_export",
+                "content": "Portable ROM knowledge",
+                "timestamp": "2026-12-31T00:00:00Z",
+                "metadata": "{}",
+                "parent_id": None,
+                "source_db": "demo_rom.parquet",
+                "vector": [0.1] * 768,
+            }
+        ],
+        schema=rom_schema,
+    )
     pq.write_table(tbl, str(cartridge_src))
 
     env = os.environ.copy()

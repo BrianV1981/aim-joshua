@@ -6,6 +6,7 @@ The server *code* may live in one shared, versioned engine
 workspace and the call fails closed when that project has no index. It never
 borrows another project's memory.
 """
+import glob
 import traceback
 import subprocess
 import sys
@@ -169,19 +170,31 @@ def _format_relative_age(mtime: float, now: float | None = None) -> str:
     return f"{delta // 86400}d ago"
 
 
-def _latest_mtime_under(path: str, *, suffixes: tuple[str, ...] | None = None) -> float | None:
+def _latest_mtime_under(
+    path: str,
+    *,
+    suffixes: tuple[str, ...] | None = None,
+    ignore_names: tuple[str, ...] = (".lance.lock",),
+) -> float | None:
     if not path or not os.path.exists(path):
         return None
     if os.path.isfile(path):
+        if os.path.basename(path) in ignore_names:
+            return None
         try:
             return os.path.getmtime(path)
         except OSError:
             return None
     newest: float | None = None
+    ignored_set = set(ignore_names or ())
+    has_only_ignored = False
     try:
         for root, dirs, files in os.walk(path):
             dirs[:] = [d for d in dirs if d not in (".git", "venv", "node_modules", "__pycache__")]
             for fname in files:
+                if fname in ignored_set or fname.endswith(".tmp"):
+                    has_only_ignored = True
+                    continue
                 if suffixes and not fname.lower().endswith(suffixes):
                     continue
                 fp = os.path.join(root, fname)
@@ -195,7 +208,7 @@ def _latest_mtime_under(path: str, *, suffixes: tuple[str, ...] | None = None) -
                     log_swallowed("mcp_lancedb._newest_mtime_in_paths.file", exc)
     except OSError:
         return None
-    if newest is None:
+    if newest is None and not has_only_ignored and not suffixes:
         try:
             newest = os.path.getmtime(path)
         except OSError:
@@ -204,7 +217,7 @@ def _latest_mtime_under(path: str, *, suffixes: tuple[str, ...] | None = None) -
 
 
 def _count_lance_rows(db_path: str) -> int | None:
-    """Return indexed chunk count when a real LanceDB table exists; None for empty/mock dirs."""
+    """Return indexed chunk count when a real LanceDB table exists; None for empty/mock dirs (#187, #196)."""
     if not db_path or not os.path.isdir(db_path):
         return None
     try:
@@ -216,11 +229,11 @@ def _count_lance_rows(db_path: str) -> int | None:
     try:
         if _current_dir not in sys.path:
             sys.path.insert(0, _current_dir)
-        from lance_backend import VectorBackend
+        from lance_backend import get_cached_vector_backend, list_lance_tables
 
-        backend = VectorBackend(path=db_path)
-        if getattr(backend, "table", None) is not None:
-            return int(backend.table.count_rows())
+        backend = get_cached_vector_backend(db_path)
+        if backend.table_name in list_lance_tables(backend.db):
+            return int(backend.get_table().count_rows())
     except Exception:
         return None
     return None
@@ -232,12 +245,12 @@ def _get_db_freshness(
     *,
     stale_grace_seconds: int = 300,
 ) -> dict:
-    """Collect lightweight (<5ms) freshness & staleness metadata for provenance headers (#187)."""
+    """Collect lightweight (<5ms) freshness & staleness metadata against actual indexed docs (#187, #196)."""
     meta = {"chunks": None, "indexed_age": None, "stale": False}
     if not db_path or not os.path.isdir(db_path):
         return meta
 
-    db_mtime = _latest_mtime_under(db_path)
+    db_mtime = _latest_mtime_under(db_path, ignore_names=(".lance.lock",))
     if db_mtime is not None:
         meta["indexed_age"] = _format_relative_age(db_mtime)
 
@@ -250,15 +263,34 @@ def _get_db_freshness(
             ws = os.path.dirname(os.path.dirname(norm))
 
     if ws and db_mtime is not None:
-        doc_mtimes = []
-        handoff = os.path.join(ws, "HANDOFF.md")
-        mt_h = _latest_mtime_under(handoff)
-        if mt_h is not None:
-            doc_mtimes.append(mt_h)
-        wiki_dir = os.path.join(ws, "memory-wiki")
-        mt_w = _latest_mtime_under(wiki_dir, suffixes=(".md",))
-        if mt_w is not None:
-            doc_mtimes.append(mt_w)
+        doc_mtimes: list[float] = []
+        agents_md = os.path.join(ws, "AGENTS.md")
+        mt_agents = _latest_mtime_under(agents_md)
+        if mt_agents is not None:
+            doc_mtimes.append(mt_agents)
+
+        for audit_doc in glob.glob(os.path.join(ws, "artifacts", "AUDIT_*.md")):
+            mt_audit = _latest_mtime_under(audit_doc)
+            if mt_audit is not None:
+                doc_mtimes.append(mt_audit)
+
+        for md_dir in (
+            os.path.join(ws, "memory-wiki"),
+            os.path.join(ws, "joshua_os", "joshua_os_docs"),
+            os.path.join(ws, "joshua_os", "memory-wiki"),
+        ):
+            mt_dir = _latest_mtime_under(md_dir, suffixes=(".md",))
+            if mt_dir is not None:
+                doc_mtimes.append(mt_dir)
+
+        foundry_dir = os.path.join(ws, "joshua_os", "foundry")
+        mt_foundry = _latest_mtime_under(
+            foundry_dir,
+            suffixes=(".md", ".markdown", ".txt", ".py", ".rs", ".js", ".ts", ".rst"),
+        )
+        if mt_foundry is not None:
+            doc_mtimes.append(mt_foundry)
+
         if doc_mtimes and max(doc_mtimes) > (db_mtime + stale_grace_seconds):
             meta["stale"] = True
 
@@ -379,7 +411,7 @@ def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> 
 
         return output
     except Exception as e:
-        traceback.print_exc()
+        traceback.print_exc(file=sys.stderr)
         return f"Retrieval Error: {str(e)}"
 
 

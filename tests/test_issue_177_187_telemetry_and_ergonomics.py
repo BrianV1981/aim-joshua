@@ -93,11 +93,11 @@ def test_mcp_search_and_recall_memory_ergonomics_freshness_and_telemetry(tmp_pat
     marker = db_dir / "manifest.dat"
     marker.write_bytes(b"ok")
 
-    # Backdate DB mtime by 2 hours while HANDOFF.md is current -> should trigger stale hint
+    # Backdate DB mtime by 2 hours while an indexed doc (AGENTS.md) is current -> should trigger stale hint
     old_ts = time.time() - 7200
     os.utime(marker, (old_ts, old_ts))
     os.utime(db_dir, (old_ts, old_ts))
-    (ws / "HANDOFF.md").write_text("# Fresh handoff\n", encoding="utf-8")
+    (ws / "AGENTS.md").write_text("# Fresh indexed constitution\n", encoding="utf-8")
 
     with patch("retriever.perform_search", return_value=[{"filename": "guide.md", "content": "Details", "score": 0.91}]), patch(
         "mcp_lancedb.os.getcwd", return_value=str(ws)

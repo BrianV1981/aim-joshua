@@ -1742,8 +1742,13 @@ def build_parser() -> argparse.ArgumentParser:
     jackin_parser = subparsers.add_parser("jack-in", help="Mount a local .parquet cartridge into archive/cartridges/")
     jackin_parser.add_argument("file", help="Path to local .parquet cartridge")
 
-    unplug_parser = subparsers.add_parser("unplug", help="Unmount a mounted .parquet cartridge by keyword/name")
-    unplug_parser.add_argument("keyword", help="Cartridge name or prefix to unmount")
+    unplug_parser = subparsers.add_parser("unplug", help="Unmount a mounted .parquet cartridge by exact name")
+    unplug_parser.add_argument("keyword", help="Exact cartridge name or stem to unmount")
+    unplug_parser.add_argument(
+        "--prefix",
+        action="store_true",
+        help="Confirm unmounting all cartridges matching a filename prefix (#196)",
+    )
 
     subparsers.add_parser("map", help="Print the LanceDB Index of Keys (Knowledge Map)")
 
