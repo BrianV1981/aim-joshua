@@ -15,7 +15,12 @@ if aim_root not in sys.path:
     sys.path.append(aim_root)
 
 from config_utils import AIM_ROOT, CONFIG, PROJECT_ROOT, load_models_config_for_db
-from lance_backend import VectorBackend, list_lance_tables
+from lance_backend import (
+    DEFAULT_LANCE_AUTO_COMPACT_FILES,
+    VectorBackend,
+    inspect_lance_bloat,
+    list_lance_tables,
+)
 from plugins.datajack.forensic_utils import (
     chunk_text,
     get_active_embed_model_id,
@@ -135,6 +140,64 @@ def compute_doc_session_id(file_path, frag_type, *, base_dir=None, project_root=
     return f"{prefix}-{rel_key}", rel_key
 
 
+def _resolve_auto_compact_threshold(db_path: str | None = None) -> int:
+    """Resolve `settings.lance_auto_compact_threshold` (default 200; 0 disables) for `db_path` (#188)."""
+    candidate_os_dirs: list[str] = []
+    if db_path:
+        candidate_os_dirs.append(os.path.dirname(os.path.abspath(db_path)))
+    if AIM_ROOT:
+        candidate_os_dirs.append(os.path.abspath(AIM_ROOT))
+    for os_dir in candidate_os_dirs:
+        cfg_file = os.path.join(os_dir, ".aim_core", "CONFIG.json")
+        if os.path.isfile(cfg_file):
+            try:
+                with open(cfg_file, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                settings = (data.get("settings") or {}) if isinstance(data, dict) else {}
+                if "lance_auto_compact_threshold" in settings:
+                    return max(0, int(settings["lance_auto_compact_threshold"]))
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("bootstrap_brain._resolve_auto_compact_threshold", exc)
+    mem_settings = CONFIG.get("settings", {}) if isinstance(CONFIG, dict) else {}
+    if isinstance(mem_settings, dict) and "lance_auto_compact_threshold" in mem_settings:
+        try:
+            return max(0, int(mem_settings["lance_auto_compact_threshold"]))
+        except (TypeError, ValueError) as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("bootstrap_brain._resolve_auto_compact_threshold.mem", exc)
+    return DEFAULT_LANCE_AUTO_COMPACT_FILES
+
+
+def _maybe_auto_compact_after_index(backend: VectorBackend) -> None:
+    """Run reader-safe (5-minute retention) compaction only when fragment count exceeds threshold (#188)."""
+    threshold = _resolve_auto_compact_threshold(backend.path)
+    if threshold <= 0:
+        return
+    bloat = inspect_lance_bloat(backend.path, file_warn_threshold=threshold, mb_warn_threshold=0.0)
+    if bloat["file_count"] < threshold:
+        return
+    try:
+        compacted, status = backend.try_compact(immediate=False)
+        if compacted:
+            after = inspect_lance_bloat(backend.path, file_warn_threshold=threshold, mb_warn_threshold=0.0)
+            print(
+                f"[AUTO-COMPACT] Compacted LanceDB fragments ({bloat['file_count']} -> {after['file_count']} files; "
+                "5-minute live-reader manifest retention preserved).",
+                file=sys.stderr,
+            )
+        elif status == "locked":
+            print(
+                f"[NOTICE] LanceDB has {bloat['file_count']} files (threshold {threshold}), "
+                "skipped auto-compaction because another writer holds .lance.lock. Run './aim clean' when idle.",
+                file=sys.stderr,
+            )
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("bootstrap_brain._maybe_auto_compact_after_index", exc)
 def _abort_before_mutation_on_missing_vectors(zero_stats: dict, *, lexical_only: bool) -> None:
     """Abort immediately BEFORE `upsert_fragments()` if any chunk lacked a non-zero embedding (#195)."""
     if zero_stats.get("zero_skipped") and not lexical_only:
@@ -348,6 +411,8 @@ def bootstrap_foundation(
                 from aim_logging import log_swallowed
 
                 log_swallowed("bootstrap_brain.unlock_cleanup", exc)
+    else:
+        _maybe_auto_compact_after_index(backend)
 
     print("\n[SUCCESS] Bootstrap complete.")
     print(f"      -> New Fragments:   {new_fragments}")

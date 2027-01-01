@@ -197,8 +197,29 @@ def run_doctor(argv=None):
         for action in apply_fixes(root_dir):
             print(f"[FIX] {action}")
 
-    if os.path.exists(os.path.join(root_dir, "memory_lance")):
-        print("[OK] Memory Subsystem")
+    lance_dir = os.path.join(root_dir, "memory_lance")
+    if os.path.isdir(lance_dir):
+        bloat_stats = None
+        try:
+            core_dir = os.path.dirname(os.path.abspath(__file__))
+            if core_dir not in sys.path:
+                sys.path.insert(0, core_dir)
+            from lance_backend import inspect_lance_bloat
+
+            bloat_stats = inspect_lance_bloat(lance_dir)
+        except Exception:
+            bloat_stats = None
+        if bloat_stats is not None:
+            print(f"[OK] Memory Subsystem ({bloat_stats['file_count']} files, {bloat_stats['size_mb']:.2f} MB)")
+            if bloat_stats["bloated"]:
+                print(
+                    f"[WARNING] LanceDB fragment bloat detected "
+                    f"({bloat_stats['file_count']} files, {bloat_stats['size_mb']:.2f} MB). "
+                    "Run './aim clean' for reader-safe compaction."
+                )
+                warning_count += 1
+        else:
+            print("[OK] Memory Subsystem")
     elif os.path.exists(os.path.join(root_dir, "assets", "default_lance")):
         print("[OK] Memory Subsystem (default_lance seed ready)")
     else:

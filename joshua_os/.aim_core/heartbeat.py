@@ -18,17 +18,58 @@ def print_status(component: str, status: str, message: str = "") -> None:
     print(f"[{color}{status}{reset}] {component:<25} {message}")
 
 
+def _load_lance_warn_thresholds(os_root: str) -> tuple[int, float]:
+    import json
+
+    file_thresh = 150
+    mb_thresh = 50.0
+    cfg_path = os.path.join(os_root, ".aim_core", "CONFIG.json")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            settings = (data.get("settings") or {}) if isinstance(data, dict) else {}
+            if "lance_warn_file_threshold" in settings:
+                file_thresh = int(settings["lance_warn_file_threshold"])
+            if "lance_warn_mb_threshold" in settings:
+                mb_thresh = float(settings["lance_warn_mb_threshold"])
+        except Exception:
+            pass
+    return file_thresh, mb_thresh
+
+
 def check_lancedb() -> bool:
     lance_dir = os.path.join(OS_ROOT, "memory_lance")
     if not os.path.isdir(lance_dir):
         print_status("LanceDB Engine", "FAIL", f"Missing directory: {lance_dir}")
         return False
     try:
-        from lance_backend import VectorBackend
+        from lance_backend import VectorBackend, inspect_lance_bloat
 
         backend = VectorBackend(path=lance_dir)
         rows = backend.get_table().count_rows()
-        print_status("LanceDB Engine", "PASS", f"Healthy ({rows} indexed chunks)")
+        file_thresh, mb_thresh = _load_lance_warn_thresholds(OS_ROOT)
+        stats = inspect_lance_bloat(
+            lance_dir,
+            file_warn_threshold=file_thresh,
+            mb_warn_threshold=mb_thresh,
+        )
+        if stats["bloated"]:
+            print_status(
+                "LanceDB Engine",
+                "WARN",
+                (
+                    f"Fragment bloat detected ({rows} indexed chunks, "
+                    f"{stats['file_count']} files, {stats['size_mb']:.2f} MB) — "
+                    "run './aim clean' for reader-safe compaction."
+                ),
+            )
+        else:
+            print_status(
+                "LanceDB Engine",
+                "PASS",
+                f"Healthy ({rows} indexed chunks, {stats['file_count']} files, {stats['size_mb']:.2f} MB)",
+            )
         return True
     except Exception as e:
         print_status("LanceDB Engine", "FAIL", f"Error opening memory_lance: {e}")

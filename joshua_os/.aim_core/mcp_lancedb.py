@@ -277,8 +277,16 @@ def _get_db_freshness(
     *,
     stale_grace_seconds: int = 300,
 ) -> dict:
-    """Collect lightweight (<5ms) freshness & staleness metadata against actual indexed docs (#187, #196, #186)."""
-    meta = {"chunks": None, "sessions": None, "indexed_age": None, "stale": False}
+    """Collect lightweight (<5ms) freshness, session count & bloat metadata against indexed docs (#187, #196, #186, #188)."""
+    meta = {
+        "chunks": None,
+        "sessions": None,
+        "indexed_age": None,
+        "stale": False,
+        "files": None,
+        "size_mb": None,
+        "bloated": False,
+    }
     if not db_path or not os.path.isdir(db_path):
         return meta
 
@@ -288,6 +296,19 @@ def _get_db_freshness(
 
     meta["chunks"] = _count_lance_rows(db_path)
     meta["sessions"] = _count_history_sessions(db_path)
+    try:
+        if _current_dir not in sys.path:
+            sys.path.insert(0, _current_dir)
+        from lance_backend import inspect_lance_bloat
+
+        bloat = inspect_lance_bloat(db_path)
+        meta["files"] = bloat["file_count"]
+        meta["size_mb"] = bloat["size_mb"]
+        meta["bloated"] = bloat["bloated"]
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("mcp_lancedb._get_db_freshness.bloat", exc)
 
     ws = workspace_path
     if not ws:
@@ -438,11 +459,18 @@ def _execute_memory_search(
             if freshness.get("stale")
             else ""
         )
+        bloat_note = (
+            f"[NOTE] LanceDB fragment bloat detected ({freshness.get('files')} files, "
+            f"{float(freshness.get('size_mb') or 0.0):.2f} MB) — run './aim clean' for reader-safe compaction.\n"
+            if freshness.get("bloated")
+            else ""
+        )
+        notes_block = f"{stale_note}{bloat_note}"
 
         if not results:
-            return f"No fragments found for query: '{query}' ({provenance_line})\n{stale_note}".rstrip()
+            return f"No fragments found for query: '{query}' ({provenance_line})\n{notes_block}".rstrip()
 
-        output = f"--- LanceDB Search Results for: '{query}' ---\n{provenance_line}\n{stale_note}\n"
+        output = f"--- LanceDB Search Results for: '{query}' ---\n{provenance_line}\n{notes_block}\n"
         for i, res in enumerate(results, 1):
             source = res.get('filename') or res.get('source_db') or res.get('session_id') or 'Unknown'
             content = res.get('content', '')

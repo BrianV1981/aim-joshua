@@ -1,3 +1,4 @@
+import atexit
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -117,6 +118,125 @@ def _lance_write_lock(db_path: str):
 
                 log_swallowed("lance_backend._lance_write_lock.unlock", exc)
         fh.close()
+
+
+@contextmanager
+def _lance_try_write_lock(db_path: str):
+    """Non-blocking advisory file lock yielding `True` when acquired or `False` when another writer holds `.lance.lock` (#188)."""
+    os.makedirs(db_path, exist_ok=True)
+    lock_key = os.path.realpath(db_path)
+    held = getattr(_LANCE_LOCK_STATE, "held", None)
+    if held is None:
+        held = set()
+        _LANCE_LOCK_STATE.held = held
+    if lock_key in held:
+        yield True
+        return
+
+    lock_file = os.path.join(db_path, ".lance.lock")
+    fh = open(lock_file, "a+b")
+    locked = False
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() == 0:
+                    fh.write(b"\x00")
+                    fh.flush()
+                os.lseek(fh.fileno(), 0, os.SEEK_SET)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                locked = True
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+        except OSError:
+            locked = False
+
+        if not locked:
+            yield False
+            return
+
+        held.add(lock_key)
+        yield True
+    finally:
+        if locked:
+            held.discard(lock_key)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("lance_backend._lance_try_write_lock.unlock", exc)
+        fh.close()
+
+
+DEFAULT_LANCE_WARN_FILES = 150
+DEFAULT_LANCE_WARN_MB = 50.0
+DEFAULT_LANCE_AUTO_COMPACT_FILES = 200
+
+
+def inspect_lance_bloat(
+    db_path: str | None = None,
+    *,
+    file_warn_threshold: int = DEFAULT_LANCE_WARN_FILES,
+    mb_warn_threshold: float = DEFAULT_LANCE_WARN_MB,
+) -> dict:
+    """Inspect `memory_lance` fragment file count and byte size (<1ms, ignoring `.lance.lock`/`.tmp`) (#188)."""
+    target = db_path or LANCE_DB_PATH
+    if not target or not os.path.isdir(target):
+        return {
+            "exists": False,
+            "file_count": 0,
+            "total_bytes": 0,
+            "size_mb": 0.0,
+            "file_threshold": int(file_warn_threshold),
+            "mb_threshold": float(mb_warn_threshold),
+            "bloated": False,
+        }
+
+    file_count = 0
+    total_bytes = 0
+    for dirpath, _, filenames in os.walk(target):
+        for fname in filenames:
+            if fname == ".lance.lock" or fname.endswith(".tmp"):
+                continue
+            fp = os.path.join(dirpath, fname)
+            if os.path.islink(fp):
+                continue
+            try:
+                total_bytes += os.path.getsize(fp)
+                file_count += 1
+            except OSError as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("lance_backend.inspect_lance_bloat.stat", exc)
+
+    raw_mb = total_bytes / (1024.0 * 1024.0)
+    bloated = bool(
+        (file_warn_threshold > 0 and file_count >= file_warn_threshold)
+        or (mb_warn_threshold > 0 and raw_mb >= mb_warn_threshold)
+    )
+    return {
+        "exists": True,
+        "file_count": file_count,
+        "total_bytes": total_bytes,
+        "size_mb": round(raw_mb, 2),
+        "file_threshold": int(file_warn_threshold),
+        "mb_threshold": float(mb_warn_threshold),
+        "bloated": bloated,
+    }
 
 
 def blob_to_vec(blob):
@@ -321,6 +441,28 @@ def invalidate_vector_backend_cache(path: str | None = None) -> None:
             _BACKEND_CACHE.clear()
         else:
             _BACKEND_CACHE.pop(os.path.normcase(os.path.abspath(path)), None)
+
+
+def _cleanup_lance_caches_at_exit() -> None:
+    """Release PyO3 LanceDB/Tantivy handles during atexit before C-extension module teardown."""
+    global _CARTRIDGE_MEM_DB
+    try:
+        for backend in list(_BACKEND_CACHE.values()):
+            backend._cached_table = None
+            backend.db = None
+        _BACKEND_CACHE.clear()
+        _CARTRIDGE_CACHE.clear()
+        _CARTRIDGE_MEM_DB = None
+        import gc
+
+        gc.collect()
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("lance_backend._cleanup_lance_caches_at_exit", exc)
+
+
+atexit.register(_cleanup_lance_caches_at_exit)
 
 
 def _drop_mem_table_safe(mem_db, table_name: str) -> None:
@@ -638,6 +780,14 @@ class VectorBackend:
             tbl.optimize(cleanup_older_than=retention)
             self._invalidate_table_cache()
             return True
+
+    def try_compact(self, *, immediate: bool = False) -> tuple[bool, str]:
+        """Attempt reader-safe compaction without blocking if another writer holds `.lance.lock` (#188)."""
+        with _lance_try_write_lock(self.path) as acquired:
+            if not acquired:
+                return False, "locked"
+            ok = bool(self.compact(immediate=immediate))
+            return ok, ("compacted" if ok else "failed")
 
     def search(self, query_vec, original_query, top_k=10, session_filter=None, session_id=None):
         table = self.get_table()
