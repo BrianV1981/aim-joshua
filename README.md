@@ -16,6 +16,20 @@ uvx --from aim-joshua aim-joshua-mcp
 
 Console scripts: `aim` and `aim-joshua-mcp`. A pip-installed `aim` operates on a project that already contains `joshua_os/.aim_core`; for the full OS (installer, worktrees, shared engine), use the Quickstart installers below.
 
+## ⚡ 60-Second Turnkey Proof (`./aim demo`)
+
+Verify GitOps worktree isolation (`workspace/issue-42` → merge & cleanup), Fernet (`AES-128-CBC + HMAC-SHA256`) Blackbox session sealing with secret redaction, LanceDB indexing (768-dim hybrid or zero-network Tantivy BM25 lexical fallback), and unified `DB:` provenance recall in a single self-contained command — no external agent harness required:
+
+```bash
+./aim demo               # Online 768-dim hybrid (auto-degrades offline with clear [NOTICE])
+./aim demo --offline     # Deterministic zero-network Tantivy BM25 + FTS5 proof (<0.2s)
+./aim demo --json        # Structured JSON verification telemetry
+```
+
+<p align="center">
+  <img src="assets/aim-demo.gif" alt="J.O.S.H.U.A. ./aim demo 60-second turnkey proof" width="880" />
+</p>
+
 ## 🚀 Quickstart & Installation
 
 J.O.S.H.U.A. runs natively on **Linux**, **WSL (Ubuntu)**, **macOS**, and **Windows 10/11**, requiring Python 3.10+, Git, and your preferred underlying LLM harness (Antigravity IDE/CLI, Grok CLI, OpenCode, Codex, Claude Code, Cursor, etc.).

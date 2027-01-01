@@ -85,6 +85,7 @@ jobs:
           ./aim health
           ./aim clean
           ./aim search worktree --top-k 1 --json
+          ./aim demo --offline
 
       - name: Verify CLI executes (Windows PowerShell & CMD)
         if: runner.os == 'Windows'
@@ -96,6 +97,7 @@ jobs:
           .\aim.ps1 health
           .\aim.ps1 clean
           .\aim.ps1 search worktree --top-k 1 --json
+          .\aim.ps1 demo --offline
           cmd /c "aim.cmd doctor"
 
       - name: Run Pytest (POSIX)

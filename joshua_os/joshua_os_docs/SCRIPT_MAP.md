@@ -27,7 +27,7 @@ This document maps every active Python module and hook in `joshua_os/`. Use it t
 * **`aim_init.py`**: Workspace initializer, `AGENTS.md` template/persona provisioner, non-destructive Antigravity hook registrar, and POSIX `tmux` onboarding launcher.
 * **`register_mcp.py` & `agy_workspace_trust.py`**: Non-destructive `search_lancedb` MCP auto-registration (preserving JSONC/malformed user files) and Antigravity trusted-workspace registration.
 * **`aim_projects.py`**: GitHub Projects v2 GraphQL/`gh project` Kanban integration (`board`, `in-progress`, `done`, `blocked`, `doctor`).
-* **`aim_config.py`, `aim_doctor.py`, `aim_batch_merge.py`, `aim_delegate.py`, `aim_router.py`**: Interactive configuration menu, dependency validator, batch branch merger, parallel file analyzer, and hook path router.
+* **`aim_config.py`, `aim_demo.py`, `aim_doctor.py`, `aim_batch_merge.py`, `aim_delegate.py`, `aim_router.py`**: Interactive configuration menu, self-contained 60-second worktree/vault/memory showcase (`aim demo`, #170), dependency validator, batch branch merger, parallel file analyzer, and hook path router.
 
 ---
 

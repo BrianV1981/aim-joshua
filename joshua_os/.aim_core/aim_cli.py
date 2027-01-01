@@ -269,6 +269,22 @@ def cmd_health(args):
     run_script(os.path.join(AIM_CORE_DIR, "heartbeat.py"), [])
 
 
+def cmd_demo(args):
+    """Runs the self-contained 60-second J.O.S.H.U.A. turnkey proof (#170)."""
+    demo_args = []
+    if getattr(args, "offline", False):
+        demo_args.append("--offline")
+    if getattr(args, "keep", False):
+        demo_args.append("--keep")
+    if getattr(args, "dir", None):
+        demo_args.extend(["--dir", args.dir])
+    if getattr(args, "query", None):
+        demo_args.extend(["--query", args.query])
+    if getattr(args, "json", False):
+        demo_args.append("--json")
+    run_script(os.path.join(AIM_CORE_DIR, "aim_demo.py"), demo_args)
+
+
 def cmd_projects(args):
     """GitHub Projects (kanban) GitOps — thin wrapper over aim_projects.py / gh project."""
     from aim_projects import main as projects_main
@@ -1850,6 +1866,26 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_parser.add_argument("--timeout", type=float, default=None, help="Embedding probe timeout in seconds")
     subparsers.add_parser("health", help="Check LanceDB, session history DB, and Memory Wiki health")
 
+    demo_parser = subparsers.add_parser(
+        "demo",
+        help="Run a self-contained 60-second worktree, vault, and unified memory recall proof (#170)",
+    )
+    demo_parser.add_argument(
+        "--offline",
+        "--lexical-only",
+        dest="offline",
+        action="store_true",
+        help="Force offline Tantivy BM25 lexical fallback without probing embedding providers",
+    )
+    demo_parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="Keep the temporary demo workspace directory on disk for inspection",
+    )
+    demo_parser.add_argument("--dir", type=str, default=None, help="Target empty directory (implies --keep)")
+    demo_parser.add_argument("--query", type=str, default=None, help="Custom recall query to execute")
+    demo_parser.add_argument("--json", action="store_true", help="Emit structured JSON summary")
+
     engine_parser = subparsers.add_parser(
         "engine", help="Manage the one shared versioned MCP engine (~/.aim/engine)"
     )
@@ -2199,6 +2235,7 @@ COMMAND_HANDLERS = {
     "doctor": cmd_doctor,
     "engine": cmd_engine,
     "health": cmd_health,
+    "demo": cmd_demo,
     "bug": cmd_bug,
     "bug-operator": cmd_bug_operator,
     "projects": cmd_projects,
