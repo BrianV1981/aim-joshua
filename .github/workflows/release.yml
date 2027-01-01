@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Verify tag matches package version
+      - name: Verify tag matches VERSION, joshua_os/VERSION, and pyproject.toml
         run: |
           python - <<'PY'
           import os, tomllib
@@ -29,30 +29,51 @@ jobs:
               version = tomllib.load(fh)["project"]["version"]
           with open("VERSION", encoding="utf-8") as fh:
               file_version = fh.read().strip()
+          with open("joshua_os/VERSION", encoding="utf-8") as fh:
+              os_version = fh.read().strip()
 
           tag = os.environ["GITHUB_REF_NAME"]
           if tag != f"v{version}":
               raise SystemExit(f"Tag {tag} does not match pyproject version v{version}")
           if file_version != f"v{version}":
               raise SystemExit(f"VERSION file {file_version} does not match pyproject version v{version}")
+          if os_version != f"v{version}":
+              raise SystemExit(f"joshua_os/VERSION {os_version} does not match pyproject version v{version}")
           print(f"Releasing {tag}")
           PY
 
-      - name: Build sdist and wheel
+      - name: Build sdist, wheel, and deterministic OS release zip
         run: |
-          python -m pip install --upgrade build
+          python -m pip install --upgrade build twine
           python -m build
-
-      - name: Check distribution metadata
-        run: |
-          python -m pip install --upgrade twine
           python -m twine check dist/*
+          mkdir -p release-assets
+          cp dist/* release-assets/
+          VER="${GITHUB_REF_NAME#v}"
+          git archive --format=zip --prefix="aim-joshua-${VER}/" \
+            -o "release-assets/aim-joshua-${GITHUB_REF_NAME}.zip" "$GITHUB_REF_NAME"
 
-      - name: Upload build artifacts
+      - name: Verify clean-venv wheel entrypoints and run full Pytest suite
+        run: |
+          python -m venv /tmp/release-verify-venv
+          /tmp/release-verify-venv/bin/python -m pip install --upgrade pip
+          /tmp/release-verify-venv/bin/python -m pip install -r joshua_os/requirements-dev.txt
+          /tmp/release-verify-venv/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/release-verify-venv/bin/aim --help
+          /tmp/release-verify-venv/bin/python -c "import mcp_lancedb; assert callable(mcp_lancedb.main)"
+          /tmp/release-verify-venv/bin/python -m pytest tests/ -W error::DeprecationWarning
+
+      - name: Upload PyPI build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: pypi-dist
           path: dist/*
+
+      - name: Upload GitHub Release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets/*
 
   publish:
     needs: build
@@ -63,10 +84,10 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Download build artifacts
+      - name: Download PyPI build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: pypi-dist
           path: dist
 
       - name: Publish to PyPI (Trusted Publishing)
@@ -83,11 +104,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Download build artifacts
+      - name: Download GitHub Release assets
         uses: actions/download-artifact@v4
         with:
-          name: dist
-          path: dist
+          name: release-assets
+          path: release-assets
 
       - name: Generate SHA256SUMS.txt
         run: |
@@ -96,18 +117,24 @@ jobs:
           from pathlib import Path
 
           lines = []
-          for p in sorted(Path("dist").glob("*")):
+          for p in sorted(Path("release-assets").glob("*")):
               if p.is_file():
                   digest = hashlib.sha256(p.read_bytes()).hexdigest()
                   lines.append(f"{digest}  {p.name}")
+          if not any(line.endswith(".zip") for line in lines):
+              raise SystemExit("Release assets missing deterministic .zip archive")
           Path("SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
           print(Path("SHA256SUMS.txt").read_text(encoding="utf-8"))
           PY
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release idempotently
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* SHA256SUMS.txt \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* SHA256SUMS.txt \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi

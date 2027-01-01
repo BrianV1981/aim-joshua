@@ -15,6 +15,50 @@ from pathlib import Path
 
 
 REPO_CLONE_URL = "https://github.com/BrianV1981/aim-joshua.git"
+RELEASES_LATEST_API_URL = "https://api.github.com/repos/BrianV1981/aim-joshua/releases/latest"
+_RELEASE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
+
+
+def resolve_install_clone_ref(explicit_ref: str | None = None, *, allow_main: bool = False) -> str | None:
+    """Resolve a pinned Git release tag for remote clones (failing closed unless allow_main=True) (#192)."""
+    import json
+    import urllib.request
+
+    chosen = (explicit_ref or os.environ.get("AIM_INSTALL_REF", "")).strip()
+    allow_unpinned = bool(allow_main or os.environ.get("AIM_ALLOW_MAIN", "").strip() in ("1", "true", "yes"))
+    if chosen:
+        if not _RELEASE_TAG_RE.match(chosen) and not allow_unpinned:
+            raise RuntimeError(
+                f"AIM_INSTALL_REF {chosen!r} is not a pinned release tag. "
+                "Set AIM_ALLOW_MAIN=1 (or pass --allow-main) to clone an unpinned branch."
+            )
+        return chosen
+
+    failure_reason = "GitHub releases/latest response did not include a tag_name"
+    try:
+        req = urllib.request.Request(
+            RELEASES_LATEST_API_URL,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "aim-joshua-installer"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            tag = (payload.get("tag_name") or "").strip()
+            if tag:
+                return tag
+    except Exception as exc:
+        failure_reason = str(exc) or exc.__class__.__name__
+
+    if allow_unpinned:
+        print(
+            f"    [WARN] Release tag lookup failed ({failure_reason}); "
+            "cloning unpinned default branch because AIM_ALLOW_MAIN=1 / --allow-main was set.",
+            file=sys.stderr,
+        )
+        return None
+    raise RuntimeError(
+        f"Failed to resolve latest J.O.S.H.U.A. release tag ({failure_reason}). "
+        "Refusing to clone unpinned main; set AIM_INSTALL_REF=<tag> or AIM_ALLOW_MAIN=1 to override."
+    )
 CONSUMER_GITIGNORE_ENTRIES = (
     "joshua_os/",
     "aim",
@@ -340,6 +384,8 @@ def install_project(
     skip_deps: bool = False,
     home_dir: str | None = None,
     skip_shell_rc: bool = False,
+    install_ref: str | None = None,
+    allow_main: bool = False,
 ) -> Path:
     """Install J.O.S.H.U.A. (`clean`, `agent`, or `core`) into `target_dir`."""
     if mode not in ("clean", "agent", "core"):
@@ -361,11 +407,17 @@ def install_project(
         if source_dir:
             src_root = Path(source_dir).resolve()
         else:
+            clone_ref = resolve_install_clone_ref(install_ref, allow_main=allow_main)
             temp_clone = target / ".aim_temp_clone"
             if temp_clone.exists():
                 shutil.rmtree(temp_clone)
-            print("[*] Step 1: Cloning J.O.S.H.U.A. Operating System...")
-            subprocess.run(["git", "clone", "--depth", "1", REPO_CLONE_URL, str(temp_clone)], check=True)
+            ref_display = clone_ref or "main"
+            print(f"[*] Step 1: Cloning J.O.S.H.U.A. Operating System ({ref_display})...")
+            clone_cmd = ["git", "clone", "--depth", "1"]
+            if clone_ref:
+                clone_cmd += ["--branch", clone_ref]
+            clone_cmd += [REPO_CLONE_URL, str(temp_clone)]
+            subprocess.run(clone_cmd, check=True, timeout=300)
             src_root = temp_clone
 
         src_os = src_root / "joshua_os"
@@ -537,6 +589,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-deps", action="store_true", help="Skip Python venv creation and pip install")
     parser.add_argument("--home", default=None, help="Override HOME directory (testing)")
     parser.add_argument("--skip-shell-rc", action="store_true", help="Skip shell RC / PowerShell profile alias registration")
+    parser.add_argument("--ref", default=None, help="Pinned Git release tag to clone (defaults to latest GitHub release)")
+    parser.add_argument("--allow-main", action="store_true", help="Allow unpinned main clone when release lookup fails")
     args = parser.parse_args(argv)
 
     skip_deps = bool(args.skip_deps or os.environ.get("AIM_SKIP_DEPS") == "1")
@@ -553,6 +607,8 @@ def main(argv: list[str] | None = None) -> int:
             skip_deps=skip_deps,
             home_dir=home_override,
             skip_shell_rc=skip_shell_rc,
+            install_ref=args.ref,
+            allow_main=args.allow_main,
         )
     except Exception as exc:
         print(str(exc), file=sys.stderr)

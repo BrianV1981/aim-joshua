@@ -35,8 +35,20 @@ if [ -n "${AIM_INSTALL_SOURCE:-}" ] && [ -f "$AIM_INSTALL_SOURCE/joshua_os/.aim_
 else
     TEMP_CLONE="$CURRENT_DIR/.aim_temp_clone"
     rm -rf "$TEMP_CLONE"
-    echo "[*] Step 1: Cloning J.O.S.H.U.A. Operating System..."
-    git clone --depth 1 https://github.com/BrianV1981/aim-joshua.git "$TEMP_CLONE"
+    INSTALL_REF="${AIM_INSTALL_REF:-}"
+    if [ -z "$INSTALL_REF" ]; then
+        INSTALL_REF=$(python3 -c 'import json,urllib.request;req=urllib.request.Request("https://api.github.com/repos/BrianV1981/aim-joshua/releases/latest",headers={"User-Agent":"aim-joshua-installer"});print(json.loads(urllib.request.urlopen(req,timeout=5).read().decode()).get("tag_name",""))' 2>/dev/null || true)
+    fi
+    if [ -n "$INSTALL_REF" ]; then
+        echo "[*] Step 1: Cloning J.O.S.H.U.A. Operating System ($INSTALL_REF)..."
+        git clone --depth 1 --branch "$INSTALL_REF" https://github.com/BrianV1981/aim-joshua.git "$TEMP_CLONE"
+    elif [ "${AIM_ALLOW_MAIN:-0}" = "1" ]; then
+        echo "[WARN] Release tag lookup failed; cloning unpinned main (AIM_ALLOW_MAIN=1)..." >&2
+        git clone --depth 1 https://github.com/BrianV1981/aim-joshua.git "$TEMP_CLONE"
+    else
+        echo "[ERROR] Could not resolve latest J.O.S.H.U.A. release tag. Set AIM_INSTALL_REF=<tag> or AIM_ALLOW_MAIN=1." >&2
+        exit 1
+    fi
     SOURCE_ROOT="$TEMP_CLONE"
 fi
 

@@ -46,7 +46,20 @@ try {
         $SourceRoot = $env:AIM_INSTALL_SOURCE
     } else {
         if (Test-Path $TempClone) { Remove-Item -Recurse -Force $TempClone }
-        git clone --depth 1 https://github.com/BrianV1981/aim-joshua.git $TempClone
+        $InstallRef = $env:AIM_INSTALL_REF
+        if (-not $InstallRef) {
+            try {
+                $LatestRel = Invoke-RestMethod -Uri "https://api.github.com/repos/BrianV1981/aim-joshua/releases/latest" -Headers @{ "User-Agent" = "aim-joshua-installer" } -TimeoutSec 5
+                $InstallRef = $LatestRel.tag_name
+            } catch { $InstallRef = "" }
+        }
+        if ($InstallRef) {
+            git clone --depth 1 --branch $InstallRef https://github.com/BrianV1981/aim-joshua.git $TempClone
+        } elseif ($env:AIM_ALLOW_MAIN -eq "1") {
+            git clone --depth 1 https://github.com/BrianV1981/aim-joshua.git $TempClone
+        } else {
+            throw "[ERROR] Could not resolve latest J.O.S.H.U.A. release tag. Set AIM_INSTALL_REF=<tag> or AIM_ALLOW_MAIN=1."
+        }
         if ($LASTEXITCODE -ne 0) { throw "git clone failed." }
         $SourceRoot = $TempClone
     }

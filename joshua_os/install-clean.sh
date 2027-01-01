@@ -16,5 +16,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/install.sh" ]; then
     exec bash "$SCRIPT_DIR/install.sh" "$@"
 else
-    curl -fsSL https://raw.githubusercontent.com/BrianV1981/aim-joshua/main/joshua_os/install.sh | bash -s -- "$@"
+    CLEAN_REF="${AIM_INSTALL_REF:-main}"
+    curl -fsSL "https://raw.githubusercontent.com/BrianV1981/aim-joshua/${CLEAN_REF}/joshua_os/install.sh" | bash -s -- "$@"
 fi

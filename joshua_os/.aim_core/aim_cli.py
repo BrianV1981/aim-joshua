@@ -1037,6 +1037,11 @@ def safe_extract_zip(zf: zipfile.ZipFile, dest_dir: str) -> None:
 
 
 _RELEASE_MANIFEST_NAMES = frozenset({"sha256sums", "sha256sums.txt", "checksums.txt"})
+_RELEASE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
+
+
+def _is_release_tag_ref(ref_str: str) -> bool:
+    return bool(_RELEASE_TAG_RE.match((ref_str or "").strip()))
 
 
 def _find_release_manifest_url(release_payload: dict | None) -> str | None:
@@ -1049,6 +1054,29 @@ def _find_release_manifest_url(release_payload: dict | None) -> str | None:
         name = (asset.get("name") or "").strip().lower()
         url = (asset.get("browser_download_url") or "").strip()
         if name in _RELEASE_MANIFEST_NAMES and url:
+            return url
+    return None
+
+
+def _find_release_archive_url(release_payload: dict | None, tag_name: str) -> str | None:
+    """Return browser_download_url for a published deterministic release .zip asset if attached (#192)."""
+    if not isinstance(release_payload, dict) or not tag_name:
+        return None
+    clean = tag_name.strip().lower()
+    bare = clean.lstrip("v")
+    wanted = {
+        f"aim-joshua-{clean}.zip",
+        f"aim-joshua-{bare}.zip",
+        f"aim_joshua-{clean}.zip",
+        f"aim_joshua-{bare}.zip",
+        f"{clean}.zip",
+    }
+    for asset in release_payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = (asset.get("name") or "").strip().lower()
+        url = (asset.get("browser_download_url") or "").strip()
+        if name in wanted and url:
             return url
     return None
 
@@ -1075,13 +1103,20 @@ def _verify_release_archive_sha256(
     ref_label: str,
     zip_url: str,
     manifest_url: str | None = None,
+    *,
+    require_checksum: bool = False,
 ) -> bool:
-    """Verify downloaded zip bytes against a published SHA-256 manifest when available.
+    """Verify downloaded zip bytes against a published SHA-256 manifest.
 
-    Returns True when a matching manifest entry was verified, False when no manifest
-    entry is published for the archive, and raises ValueError on digest mismatch.
+    When ``require_checksum=True`` (#192), fails closed (raises ValueError) if no
+    manifest URL is published or if the manifest omits an entry for the downloaded archive.
     """
     if not manifest_url:
+        if require_checksum:
+            raise ValueError(
+                f"Release {ref_label!r} does not publish a SHA256SUMS.txt manifest "
+                "(pass --allow-unverified to override)."
+            )
         return False
 
     req = urllib.request.Request(manifest_url, headers={"User-Agent": "aim-joshua-updater"})
@@ -1097,6 +1132,11 @@ def _verify_release_archive_sha256(
     )
     expected = _parse_sha256_manifest(manifest_text, candidates)
     if not expected:
+        if require_checksum:
+            raise ValueError(
+                f"SHA256SUMS.txt for release {ref_label!r} does not contain a checksum entry for "
+                f"{url_basename!r} (pass --allow-unverified to override)."
+            )
         return False
 
     actual = hashlib.sha256(zip_bytes).hexdigest().lower()
@@ -1115,26 +1155,41 @@ def _resolve_remote_update_target(
 ) -> tuple[str, str, str | None]:
     """Return (zip_url, resolved_ref_label, manifest_url).
 
-    Fails closed (raises RuntimeError) when no release tag can be resolved unless
-    explicit_ref is provided or allow_main=True is explicitly requested.
+    Fails closed (raises RuntimeError) when no release tag can be resolved or when a
+    non-tag branch ref is requested without ``allow_main=True``.
     """
     if explicit_ref:
         clean_ref = explicit_ref.strip()
-        quoted = urllib.parse.quote(clean_ref, safe="")
-        zip_url = f"https://github.com/BrianV1981/aim-joshua/archive/{quoted}.zip"
-        manifest_url = None
-        try:
-            tag_req = urllib.request.Request(
-                f"https://api.github.com/repos/BrianV1981/aim-joshua/releases/tags/{quoted}",
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "User-Agent": "aim-joshua-updater",
-                },
+        if not _is_release_tag_ref(clean_ref) and not allow_main:
+            raise RuntimeError(
+                f"Ref {clean_ref!r} is not a pinned SemVer release tag. "
+                "Refusing unpinned branch/ref download without --allow-main."
             )
-            with urllib.request.urlopen(tag_req, timeout=5) as resp:
-                manifest_url = _find_release_manifest_url(json.loads(resp.read().decode("utf-8")))
-        except Exception:
-            manifest_url = None
+        quoted = urllib.parse.quote(clean_ref, safe="")
+        zip_url = (
+            f"https://github.com/BrianV1981/aim-joshua/archive/refs/tags/{quoted}.zip"
+            if _is_release_tag_ref(clean_ref)
+            else f"https://github.com/BrianV1981/aim-joshua/archive/{quoted}.zip"
+        )
+        manifest_url = None
+        if _is_release_tag_ref(clean_ref):
+            try:
+                tag_req = urllib.request.Request(
+                    f"https://api.github.com/repos/BrianV1981/aim-joshua/releases/tags/{quoted}",
+                    headers={
+                        "Accept": "application/vnd.github+json",
+                        "User-Agent": "aim-joshua-updater",
+                    },
+                )
+                with urllib.request.urlopen(tag_req, timeout=5) as resp:
+                    tag_payload = json.loads(resp.read().decode("utf-8"))
+                manifest_url = _find_release_manifest_url(tag_payload)
+                asset_zip = _find_release_archive_url(tag_payload, clean_ref)
+                if asset_zip:
+                    zip_url = asset_zip
+            except Exception as exc:
+                log_swallowed("aim_cli._resolve_remote_update_target.tag_lookup", exc)
+                manifest_url = None
         return zip_url, clean_ref, manifest_url
 
     failure_reason = "GitHub releases/latest response did not include a tag_name"
@@ -1151,8 +1206,9 @@ def _resolve_remote_update_target(
             tag_name = (payload.get("tag_name") or "").strip()
             if tag_name:
                 quoted_tag = urllib.parse.quote(tag_name, safe="")
+                asset_zip = _find_release_archive_url(payload, tag_name)
                 return (
-                    f"https://github.com/BrianV1981/aim-joshua/archive/refs/tags/{quoted_tag}.zip",
+                    asset_zip or f"https://github.com/BrianV1981/aim-joshua/archive/refs/tags/{quoted_tag}.zip",
                     tag_name,
                     _find_release_manifest_url(payload),
                 )
@@ -1184,178 +1240,289 @@ def _resolve_remote_update_zip_url(
     return zip_url, ref_label
 
 
+def _restore_posix_executable_bits(os_dir_path: str) -> None:
+    """Restore POSIX 0o755 executable permissions stripped during zip extraction (#192)."""
+    if os.name == "nt" or not os.path.isdir(os_dir_path):
+        return
+    for root, _dirs, files in os.walk(os_dir_path):
+        if "venv" in root.split(os.sep):
+            continue
+        for fname in files:
+            fpath = os.path.join(root, fname)
+            if os.path.islink(fpath):
+                continue
+            should_exec = fname.endswith(".sh") or (
+                fname.endswith(".py") and os.path.basename(root) in ("hooks", ".aim_core")
+            )
+            if not should_exec:
+                continue
+            try:
+                if fname.endswith(".py"):
+                    with open(fpath, "rb") as fh:
+                        if not fh.read(2).startswith(b"#!"):
+                            continue
+                os.chmod(fpath, 0o755)
+            except OSError as exc:
+                log_swallowed("aim_cli._restore_posix_executable_bits", exc)
+
+
 def cmd_update(args):
     """Safely updates the local J.O.S.H.U.A. engine while preserving tenant state and CONFIG.json."""
     print("--- A.I.M. SOVEREIGN ENGINE UPDATE ---")
     source_arg = getattr(args, "source", None)
     explicit_ref = getattr(args, "ref", None)
     allow_main = bool(getattr(args, "allow_main", False))
+    allow_unverified = bool(getattr(args, "allow_unverified", False))
+    force_update = bool(getattr(args, "force", False))
     skip_deps = getattr(args, "skip_deps", False)
     temp_dir = None
+    staging_dir = None
+    backup_dir = None
 
-    if source_arg:
-        source_root = os.path.abspath(source_arg)
-        candidate_os = (
-            os.path.join(source_root, "joshua_os")
-            if os.path.isdir(os.path.join(source_root, "joshua_os"))
-            else source_root
-        )
-        if not os.path.isdir(os.path.join(candidate_os, ".aim_core")):
-            print(f"[ERROR] Invalid local update source '{source_arg}': missing .aim_core directory.", file=sys.stderr)
-            sys.exit(1)
-        source_os_dir = candidate_os
-        print(f"[*] Using local engine source: {source_os_dir}")
-    else:
-        try:
-            zip_url, ref_label, manifest_url = _resolve_remote_update_target(
-                explicit_ref, allow_main=allow_main
-            )
-        except Exception as e:
-            print(f"[ERROR] Engine update failed: {e}", file=sys.stderr)
-            sys.exit(1)
-        print(f"[*] Fetching upstream J.O.S.H.U.A. release ({ref_label})...")
-        temp_dir = os.path.join(OS_DIR, ".aim_temp_update")
-        if os.path.exists(temp_dir):
-            shutil.rmtree(temp_dir)
-        os.makedirs(temp_dir, exist_ok=True)
-
-        try:
-            req = urllib.request.Request(zip_url, headers={"User-Agent": "aim-joshua-updater"})
-            with urllib.request.urlopen(req, timeout=30) as response:
-                zip_bytes = response.read()
-            if _verify_release_archive_sha256(zip_bytes, ref_label, zip_url, manifest_url=manifest_url):
-                print(f"    [SUCCESS] Release SHA-256 manifest verified for {ref_label}.")
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
-                safe_extract_zip(z, temp_dir)
-            print(f"    [SUCCESS] Remote payload ({ref_label}) verified and extracted.")
-        except Exception as e:
-            if temp_dir and os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir, ignore_errors=True)
-            print(f"[ERROR] Engine update failed: {e}", file=sys.stderr)
-            sys.exit(1)
-
-        extracted_dirs = [
-            os.path.join(temp_dir, d)
-            for d in os.listdir(temp_dir)
-            if os.path.isdir(os.path.join(temp_dir, d))
-        ]
-        extracted_root = (
-            extracted_dirs[0] if len(extracted_dirs) == 1 else os.path.join(temp_dir, "aim-joshua-main")
-        )
-        source_os_dir = os.path.join(extracted_root, "joshua_os")
-        if not os.path.isdir(os.path.join(source_os_dir, ".aim_core")):
-            shutil.rmtree(temp_dir, ignore_errors=True)
-            print("[ERROR] Downloaded archive does not contain a valid joshua_os/.aim_core directory.", file=sys.stderr)
-            sys.exit(1)
-
-    local_core = os.path.join(OS_DIR, ".aim_core")
-    config_path = os.path.join(local_core, "CONFIG.json")
-    preserved_config = None
-    if os.path.isfile(config_path):
-        with open(config_path, "rb") as cf:
-            preserved_config = cf.read()
-
-    print("[*] Hot-swapping local execution engine...")
-    for subdir in (".aim_core", "joshua_os_docs", "handoff", "scripts", "hooks", "foundry"):
-        src_sub = os.path.join(source_os_dir, subdir)
-        dst_sub = os.path.join(OS_DIR, subdir)
-        if os.path.isdir(src_sub):
-            if os.path.exists(dst_sub):
-                shutil.rmtree(dst_sub)
-            shutil.copytree(src_sub, dst_sub)
-
-    src_default_lance = os.path.join(source_os_dir, "assets", "default_lance")
-    dst_default_lance = os.path.join(OS_DIR, "assets", "default_lance")
-    if os.path.isdir(src_default_lance):
-        os.makedirs(os.path.dirname(dst_default_lance), exist_ok=True)
-        if os.path.exists(dst_default_lance):
-            shutil.rmtree(dst_default_lance)
-        shutil.copytree(src_default_lance, dst_default_lance)
-
-    if preserved_config is not None:
-        os.makedirs(local_core, exist_ok=True)
-        with open(config_path, "wb") as cf:
-            cf.write(preserved_config)
-
-    for fname in (
-        "setup.sh",
-        "requirements.txt",
-        "link_cli_alias.sh",
-        "BOOTSTRAP.md",
-        "VERSION",
-        "install.sh",
-        "install-clean.sh",
-        "install-agent.sh",
-        "install-core.sh",
-        "install.ps1",
-        "install-agent.ps1",
-        "install-core.ps1",
-    ):
-        src_file = os.path.join(source_os_dir, fname)
-        if os.path.isfile(src_file):
-            shutil.copy2(src_file, os.path.join(OS_DIR, fname))
-
-    source_parent = os.path.dirname(source_os_dir)
-    root_version_src = os.path.join(source_parent, "VERSION")
-    if os.path.isfile(root_version_src):
-        shutil.copy2(root_version_src, os.path.join(OS_DIR, "VERSION"))
-    for wrapper_name in ("aim", "aim.ps1", "aim.cmd"):
-        src_wrapper = os.path.join(source_parent, wrapper_name)
-        dst_wrapper = os.path.join(BASE_DIR, wrapper_name)
-        if os.path.isfile(src_wrapper) and os.path.abspath(src_wrapper) != os.path.abspath(dst_wrapper):
-            tmp_wrapper = dst_wrapper + ".tmp"
-            shutil.copy2(src_wrapper, tmp_wrapper)
-            if wrapper_name == "aim" and os.name != "nt":
-                os.chmod(tmp_wrapper, 0o755)
-            os.replace(tmp_wrapper, dst_wrapper)
-
-    ensure_consumer_gitignore(BASE_DIR)
-
-    # Prune retired legacy artifacts on consumer upgrade
-    for stale_rel in (
-        os.path.join("memory-wiki", "AGENTS.md"),
-        os.path.join("memory-wiki", "_ingest"),
-        os.path.join("core", "DAEMON_PULSE.md"),
-        "planning-artifacts",
-        os.path.join("assets", "default_engrams"),
-    ):
-        stale_path = os.path.join(OS_DIR, stale_rel)
-        if os.path.isdir(stale_path):
-            shutil.rmtree(stale_path, ignore_errors=True)
-        elif os.path.isfile(stale_path):
-            try:
-                os.remove(stale_path)
-            except OSError as exc:
-                log_swallowed("aim_cli.cmd_update.prune_stale_file", exc)
-
-    if not skip_deps:
-        print("[*] Rebuilding dependencies...")
-        from bootstrap_install import build_engine_venv
-
-        build_engine_venv(OS_DIR)
-
-    print("[*] Syncing shared MCP engine...")
     try:
-        import aim_engine
-        import register_mcp
-
-        engine_info = aim_engine.install_engine(OS_DIR, build=not skip_deps)
-        if aim_engine.is_installed(engine_info["root"]):
-            register_mcp.register_all_harnesses(engine_root=engine_info["root"], force=True)
-            print(f"    [SUCCESS] Shared MCP engine {engine_info['version']} -> {engine_info['root']}")
-        else:
-            print(
-                f"    [WARN] Shared engine code {engine_info['version']} synced without a venv "
-                "(run './aim engine sync' without --skip-deps).",
-                file=sys.stderr,
+        if source_arg:
+            source_root = os.path.abspath(source_arg)
+            candidate_os = (
+                os.path.join(source_root, "joshua_os")
+                if os.path.isdir(os.path.join(source_root, "joshua_os"))
+                else source_root
             )
-    except Exception as e:
-        print(f"[WARN] Shared MCP engine sync failed: {e}", file=sys.stderr)
-        print("[WARN] Run './aim engine sync' to retry.", file=sys.stderr)
+            if not os.path.isdir(os.path.join(candidate_os, ".aim_core")):
+                print(
+                    f"[ERROR] Invalid local update source '{source_arg}': missing .aim_core directory.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            source_os_dir = candidate_os
+            print(f"[*] Using local engine source: {source_os_dir}")
+        else:
+            try:
+                zip_url, ref_label, manifest_url = _resolve_remote_update_target(
+                    explicit_ref, allow_main=allow_main
+                )
+            except Exception as e:
+                print(f"[ERROR] Engine update failed: {e}", file=sys.stderr)
+                sys.exit(1)
+            print(f"[*] Fetching upstream J.O.S.H.U.A. release ({ref_label})...")
+            temp_dir = os.path.join(OS_DIR, ".aim_temp_update")
+            if os.path.exists(temp_dir):
+                shutil.rmtree(temp_dir)
+            os.makedirs(temp_dir, exist_ok=True)
 
-    if temp_dir and os.path.exists(temp_dir):
-        shutil.rmtree(temp_dir, ignore_errors=True)
-    print("\n[SUCCESS] Sovereign Engine Update Complete. You are running the latest A.I.M. OS.")
+            require_checksum = not (allow_main or allow_unverified)
+            try:
+                req = urllib.request.Request(zip_url, headers={"User-Agent": "aim-joshua-updater"})
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    zip_bytes = response.read()
+                verified = _verify_release_archive_sha256(
+                    zip_bytes,
+                    ref_label,
+                    zip_url,
+                    manifest_url=manifest_url,
+                    require_checksum=require_checksum,
+                )
+                if verified:
+                    print(f"    [SUCCESS] Release SHA-256 manifest verified for {ref_label}.")
+                else:
+                    print(
+                        f"    [WARN] Proceeding without SHA-256 manifest verification for {ref_label} "
+                        "(--allow-unverified / --allow-main).",
+                        file=sys.stderr,
+                    )
+                with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+                    safe_extract_zip(z, temp_dir)
+                print(f"    [SUCCESS] Remote payload ({ref_label}) extracted.")
+            except Exception as e:
+                print(f"[ERROR] Engine update failed: {e}", file=sys.stderr)
+                sys.exit(1)
+
+            extracted_dirs = [
+                os.path.join(temp_dir, d)
+                for d in os.listdir(temp_dir)
+                if os.path.isdir(os.path.join(temp_dir, d))
+            ]
+            extracted_root = (
+                extracted_dirs[0] if len(extracted_dirs) == 1 else os.path.join(temp_dir, "aim-joshua-main")
+            )
+            source_os_dir = os.path.join(extracted_root, "joshua_os")
+            if not os.path.isdir(os.path.join(source_os_dir, ".aim_core")):
+                print("[ERROR] Downloaded archive does not contain a valid joshua_os/.aim_core directory.", file=sys.stderr)
+                sys.exit(1)
+
+        if is_upstream_engine_repo(BASE_DIR) and not force_update:
+            dirty_chk = run_cmd(
+                ["git", "status", "--porcelain", "-uno"],
+                cwd=BASE_DIR,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if dirty_chk.returncode == 0 and (dirty_chk.stdout or "").strip():
+                print(
+                    "[ERROR] Refusing to run 'aim update' on a dirty upstream aim-joshua checkout "
+                    "(pass --force to override).",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+        os.makedirs(OS_DIR, exist_ok=True)
+        local_core = os.path.join(OS_DIR, ".aim_core")
+        config_path = os.path.join(local_core, "CONFIG.json")
+        preserved_config = None
+        if os.path.isfile(config_path):
+            with open(config_path, "rb") as cf:
+                preserved_config = cf.read()
+
+        print("[*] Hot-swapping local execution engine...")
+        pid_tag = f"{os.getpid()}-{os.urandom(4).hex()}"
+        staging_dir = os.path.join(OS_DIR, f".aim_staging_{pid_tag}")
+        backup_dir = os.path.join(OS_DIR, f".aim_prev_{pid_tag}")
+        os.makedirs(staging_dir, exist_ok=True)
+        os.makedirs(backup_dir, exist_ok=True)
+
+        managed_rel_dirs = [
+            ".aim_core",
+            "joshua_os_docs",
+            "handoff",
+            "scripts",
+            "hooks",
+            "foundry",
+            os.path.join("assets", "default_lance"),
+        ]
+        staged_rels: list[str] = []
+        for rel_sub in managed_rel_dirs:
+            src_sub = os.path.join(source_os_dir, rel_sub)
+            if os.path.isdir(src_sub):
+                stage_dst = os.path.join(staging_dir, rel_sub)
+                os.makedirs(os.path.dirname(stage_dst), exist_ok=True)
+                shutil.copytree(src_sub, stage_dst)
+                staged_rels.append(rel_sub)
+
+        if preserved_config is not None:
+            staged_cfg = os.path.join(staging_dir, ".aim_core", "CONFIG.json")
+            os.makedirs(os.path.dirname(staged_cfg), exist_ok=True)
+            with open(staged_cfg, "wb") as cf:
+                cf.write(preserved_config)
+
+        _restore_posix_executable_bits(staging_dir)
+
+        moved_to_backup: list[str] = []
+        swapped_in: list[str] = []
+        try:
+            for rel_sub in staged_rels:
+                dst_sub = os.path.join(OS_DIR, rel_sub)
+                bak_sub = os.path.join(backup_dir, rel_sub)
+                os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
+                os.makedirs(os.path.dirname(bak_sub), exist_ok=True)
+                if os.path.exists(dst_sub):
+                    os.replace(dst_sub, bak_sub)
+                    moved_to_backup.append(rel_sub)
+                os.replace(os.path.join(staging_dir, rel_sub), dst_sub)
+                swapped_in.append(rel_sub)
+
+            for fname in (
+                "setup.sh",
+                "requirements.txt",
+                "link_cli_alias.sh",
+                "BOOTSTRAP.md",
+                "VERSION",
+                "install.sh",
+                "install-clean.sh",
+                "install-agent.sh",
+                "install-core.sh",
+                "install.ps1",
+                "install-agent.ps1",
+                "install-core.ps1",
+            ):
+                src_file = os.path.join(source_os_dir, fname)
+                if os.path.isfile(src_file):
+                    dst_file = os.path.join(OS_DIR, fname)
+                    tmp_file = dst_file + ".tmp"
+                    shutil.copy2(src_file, tmp_file)
+                    if fname.endswith(".sh") and os.name != "nt":
+                        os.chmod(tmp_file, 0o755)
+                    os.replace(tmp_file, dst_file)
+
+            source_parent = os.path.dirname(source_os_dir)
+            root_version_src = os.path.join(source_parent, "VERSION")
+            if os.path.isfile(root_version_src):
+                tmp_ver = os.path.join(OS_DIR, "VERSION.tmp")
+                shutil.copy2(root_version_src, tmp_ver)
+                os.replace(tmp_ver, os.path.join(OS_DIR, "VERSION"))
+            for wrapper_name in ("aim", "aim.ps1", "aim.cmd"):
+                src_wrapper = os.path.join(source_parent, wrapper_name)
+                dst_wrapper = os.path.join(BASE_DIR, wrapper_name)
+                if os.path.isfile(src_wrapper) and os.path.abspath(src_wrapper) != os.path.abspath(dst_wrapper):
+                    tmp_wrapper = dst_wrapper + ".tmp"
+                    shutil.copy2(src_wrapper, tmp_wrapper)
+                    if wrapper_name == "aim" and os.name != "nt":
+                        os.chmod(tmp_wrapper, 0o755)
+                    os.replace(tmp_wrapper, dst_wrapper)
+
+            _restore_posix_executable_bits(OS_DIR)
+            ensure_consumer_gitignore(BASE_DIR)
+
+            # Prune retired legacy artifacts on consumer upgrade
+            for stale_rel in (
+                os.path.join("memory-wiki", "AGENTS.md"),
+                os.path.join("memory-wiki", "_ingest"),
+                os.path.join("core", "DAEMON_PULSE.md"),
+                "planning-artifacts",
+                os.path.join("assets", "default_engrams"),
+            ):
+                stale_path = os.path.join(OS_DIR, stale_rel)
+                if os.path.isdir(stale_path):
+                    shutil.rmtree(stale_path, ignore_errors=True)
+                elif os.path.isfile(stale_path):
+                    try:
+                        os.remove(stale_path)
+                    except OSError as exc:
+                        log_swallowed("aim_cli.cmd_update.prune_stale_file", exc)
+
+            if not skip_deps:
+                print("[*] Rebuilding dependencies...")
+                from bootstrap_install import build_engine_venv
+
+                build_engine_venv(OS_DIR)
+        except Exception as swap_exc:
+            # Roll back swapped directories from backup_dir so the workspace stays operational (#192)
+            for rel_sub in reversed(swapped_in):
+                dst_sub = os.path.join(OS_DIR, rel_sub)
+                if os.path.exists(dst_sub):
+                    shutil.rmtree(dst_sub, ignore_errors=True)
+            for rel_sub in reversed(moved_to_backup):
+                bak_sub = os.path.join(backup_dir, rel_sub)
+                dst_sub = os.path.join(OS_DIR, rel_sub)
+                if os.path.exists(bak_sub):
+                    os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
+                    os.replace(bak_sub, dst_sub)
+            print(f"[ERROR] Engine update failed and rolled back previous engine: {swap_exc}", file=sys.stderr)
+            sys.exit(1)
+
+        print("[*] Syncing shared MCP engine...")
+        try:
+            import aim_engine
+            import register_mcp
+
+            engine_info = aim_engine.install_engine(OS_DIR, build=not skip_deps)
+            if aim_engine.is_installed(engine_info["root"]):
+                register_mcp.register_all_harnesses(engine_root=engine_info["root"], force=True)
+                print(f"    [SUCCESS] Shared MCP engine {engine_info['version']} -> {engine_info['root']}")
+            else:
+                print(
+                    f"    [WARN] Shared engine code {engine_info['version']} synced without a venv "
+                    "(run './aim engine sync' without --skip-deps).",
+                    file=sys.stderr,
+                )
+        except Exception as e:
+            print(f"[WARN] Shared MCP engine sync failed: {e}", file=sys.stderr)
+            print("[WARN] Run './aim engine sync' to retry.", file=sys.stderr)
+
+        print("\n[SUCCESS] Sovereign Engine Update Complete. You are running the latest A.I.M. OS.")
+    finally:
+        for transient in (temp_dir, staging_dir, backup_dir):
+            if transient and os.path.exists(transient):
+                shutil.rmtree(transient, ignore_errors=True)
 
 
 def ensure_hooks_mapped():
@@ -1416,6 +1583,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-main",
         action="store_true",
         help="Allow falling back to unpinned refs/heads/main.zip if release tag lookup fails",
+    )
+    update_parser.add_argument(
+        "--allow-unverified",
+        action="store_true",
+        help="Allow updating from a release lacking a SHA256SUMS.txt archive entry",
+    )
+    update_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow running update on a dirty upstream contributor checkout",
     )
     update_parser.add_argument("--skip-deps", action="store_true", help="Skip Python venv dependency sync")
 
