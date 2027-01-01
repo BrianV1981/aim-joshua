@@ -163,14 +163,71 @@ def _apply_windows_user_acl(target_path: Path | str, *, is_dir: bool = False, ru
         return False
 
 
-def harden_sensitive_path(target_path: Path | str, *, is_dir: bool = False) -> bool:
-    """Enforce 0700/0600 on POSIX and user-only NTFS icacls on Windows (#197)."""
+def _should_preserve_group_acl(target_path: Path, explicit: Optional[bool] = None) -> bool:
+    """Detect multi-user service-group workspaces (e.g. setgid 0o3770/0o2775 or AIM_PRESERVE_GROUP_ACL=1) (#209)."""
+    if explicit is not None:
+        return bool(explicit)
+    env_flag = os.environ.get("AIM_PRESERVE_GROUP_ACL", "").strip().lower()
+    if env_flag in ("1", "true", "yes"):
+        return True
+    if os.name == "nt":
+        return False
+    import stat as _stat
+
+    try:
+        st = target_path.stat()
+        if st.st_mode & _stat.S_ISGID:
+            return True
+        parent = target_path.parent
+        if parent != target_path and parent.exists() and (parent.stat().st_mode & _stat.S_ISGID):
+            return True
+        # Dedicated non-primary service group (excluding root/wheel=0 and macOS default staff=20)
+        if hasattr(os, "getgid") and st.st_gid != st.st_uid and st.st_gid != os.getgid() and st.st_gid not in (0, 20):
+            return True
+    except OSError:
+        return False
+    return False
+
+
+def harden_sensitive_path(
+    target_path: Path | str,
+    *,
+    is_dir: bool = False,
+    preserve_group_acl: Optional[bool] = None,
+) -> bool:
+    """Enforce 0700/0600 (or o-rwx group-preserving mode on multi-user service seats) on POSIX and user-only NTFS icacls on Windows (#197, #209)."""
+    import stat as _stat
+
     p = Path(target_path)
     if not p.exists():
         return False
     ok = True
+    keep_group = _should_preserve_group_acl(p, explicit=preserve_group_acl)
     try:
-        os.chmod(p, 0o700 if is_dir else 0o600)
+        if keep_group and os.name != "nt":
+            cur_mode = p.stat().st_mode
+            special_bits = cur_mode & (_stat.S_ISUID | _stat.S_ISGID | _stat.S_ISVTX)
+            perm_bits = (cur_mode & 0o777) & ~0o007  # strip all world/other bits (o-rwx)
+            if is_dir:
+                perm_bits |= 0o750
+                if (cur_mode & 0o020) or (cur_mode & _stat.S_ISGID) or preserve_group_acl or os.environ.get(
+                    "AIM_PRESERVE_GROUP_ACL", ""
+                ).strip().lower() in ("1", "true", "yes"):
+                    perm_bits |= 0o020
+            else:
+                perm_bits |= 0o640
+                parent_setgid = False
+                try:
+                    parent_setgid = bool(p.parent.exists() and (p.parent.stat().st_mode & _stat.S_ISGID))
+                except OSError:
+                    parent_setgid = False
+                if (cur_mode & 0o020) or parent_setgid or preserve_group_acl or os.environ.get(
+                    "AIM_PRESERVE_GROUP_ACL", ""
+                ).strip().lower() in ("1", "true", "yes"):
+                    perm_bits |= 0o020
+            os.chmod(p, special_bits | perm_bits)
+        else:
+            os.chmod(p, 0o700 if is_dir else 0o600)
     except OSError:
         ok = False
     if os.name == "nt":

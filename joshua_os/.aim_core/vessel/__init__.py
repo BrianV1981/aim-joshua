@@ -1,0 +1,46 @@
+"""Backward-compatible `vessel` package shim forwarding directly to `aim_vessel` (#209)."""
+from __future__ import annotations
+
+from aim_vessel import (
+    CoreMemoryToolpack,
+    BatonRelayStore,
+    DEFAULT_HANDOFF_CLIFF_TOKENS,
+    DEFAULT_HANDOFF_WARN_TOKENS,
+    DEFAULT_MODEL_CONTEXT_WINDOW,
+    HandoffState,
+    TIER1_AUTONOMOUS,
+    TIER2_APPROVAL,
+    ToolRegistry,
+    ToolSpec,
+    Toolpack,
+    VALID_TEMPLATES,
+    VesselConfig,
+    VesselMemory,
+    __version__,
+    estimate_tokens,
+    is_vessel_workspace,
+    main,
+    scaffold_seat,
+)
+
+__all__ = [
+    "BatonRelayStore",
+    "CoreMemoryToolpack",
+    "DEFAULT_HANDOFF_CLIFF_TOKENS",
+    "DEFAULT_HANDOFF_WARN_TOKENS",
+    "DEFAULT_MODEL_CONTEXT_WINDOW",
+    "HandoffState",
+    "TIER1_AUTONOMOUS",
+    "TIER2_APPROVAL",
+    "ToolRegistry",
+    "ToolSpec",
+    "Toolpack",
+    "VALID_TEMPLATES",
+    "VesselConfig",
+    "VesselMemory",
+    "__version__",
+    "estimate_tokens",
+    "is_vessel_workspace",
+    "main",
+    "scaffold_seat",
+]

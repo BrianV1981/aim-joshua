@@ -47,10 +47,11 @@ Repository = "https://github.com/BrianV1981/aim-joshua"
 [project.scripts]
 aim = "aim_cli:main"
 aim-joshua-mcp = "mcp_lancedb:main"
+aim-vessel = "aim_vessel:main"
 
 [tool.setuptools]
 package-dir = {"" = "joshua_os/.aim_core"}
-packages = ["plugins", "plugins.datajack", "templates"]
+packages = ["plugins", "plugins.datajack", "templates", "vessel"]
 py-modules = [
     "agy_workspace_trust",
     "aim_batch_merge",
@@ -65,6 +66,7 @@ py-modules = [
     "aim_projects",
     "aim_router",
     "aim_vault",
+    "aim_vessel",
     "audit_tools",
     "blackbox_vault",
     "bootstrap_brain",
