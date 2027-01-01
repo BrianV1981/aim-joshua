@@ -289,17 +289,55 @@ def prepare_agy_spawn(cwd: str, *, quiet: bool = False) -> str:
     return cwd
 
 
+def main(argv: Optional[List[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="agy_workspace_trust.py",
+        description="Register or check Antigravity CLI trustedWorkspaces entries.",
+    )
+    parser.add_argument(
+        "--check",
+        metavar="PATH",
+        default=None,
+        help="Check whether PATH is already trusted (exit 0 if trusted, 1 otherwise).",
+    )
+    parser.add_argument(
+        "--also-parents",
+        action="store_true",
+        help="Also trust parent directories up to $HOME.",
+    )
+    parser.add_argument(
+        "--quiet",
+        "-q",
+        action="store_true",
+        help="Suppress informational stdout messages.",
+    )
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        help="Workspace directory path(s) to register as trusted.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.check is not None:
+        trusted = is_workspace_trusted(args.check)
+        if not args.quiet:
+            print("trusted" if trusted else "NOT trusted", args.check)
+        return 0 if trusted else 1
+
+    if not args.paths:
+        parser.print_usage()
+        return 2
+
+    for p in args.paths:
+        ensure_workspace_trusted(p, also_parents=args.also_parents, quiet=args.quiet)
+        if not args.quiet:
+            print("ok", _normalize(p), "trusted=", is_workspace_trusted(p))
+    return 0
+
+
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) < 2:
-        print("Usage: agy_workspace_trust.py <path> [path2...]")
-        print("       agy_workspace_trust.py --check <path>")
-        sys.exit(2)
-    if sys.argv[1] == "--check":
-        p = sys.argv[2]
-        print("trusted" if is_workspace_trusted(p) else "NOT trusted", p)
-        sys.exit(0 if is_workspace_trusted(p) else 1)
-    for p in sys.argv[1:]:
-        ensure_workspace_trusted(p)
-        print("ok", _normalize(p), "trusted=", is_workspace_trusted(p))
+    sys.exit(main())

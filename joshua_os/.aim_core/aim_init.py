@@ -133,105 +133,6 @@ def provision_agents_md(base_dir: str, persona_name: str | None = None) -> str:
     return "preserved_existing"
 
 
-
-
-
-def get_default_config(aim_root, gemini_tmp, allowed_root, obsidian_path):
-    return {
-      "paths": {
-        "aim_root": aim_root,
-        "core_dir": f"{aim_root}/core",
-        "docs_dir": f"{aim_root}/docs",
-        "hooks_dir": f"{aim_root}/hooks",
-        "archive_raw_dir": f"{aim_root}/archive/raw",
-        "continuity_dir": f"{aim_root}/continuity",
-        "src_dir": f"{aim_root}/src",
-        "tmp_chats_dir": gemini_tmp
-      },
-      "models": {
-        "embedding_provider": "local",
-        "embedding": "nomic-embed-text",
-        "embedding_endpoint": "http://127.0.0.1:11434/api/embeddings",
-        "default_reasoning": {
-          "provider": "google",
-          "model": "agy-3.1-pro-preview",
-          "endpoint": "https://generativelanguage.googleapis.com",
-          "auth_type": "OAuth"
-        }
-      },
-      "settings": {
-        "allowed_root": allowed_root,
-        "semantic_pruning_threshold": 0.85,
-        "scrivener_interval_minutes": 60,
-        "archive_retention_days": 0,
-        "sentinel_mode": "full",
-        "obsidian_vault_path": obsidian_path,
-        "auto_distill_tier": "T5",
-        "auto_rebirth": False
-      }
-    }
-
-
-def _extract_md_field(content, label, default=""):
-    match = re.search(rf"- \*\*{re.escape(label)}:\*\* (.*)", content)
-    return match.group(1).strip() if match else default
-
-def _extract_section(content, heading, next_heading=None, default=""):
-    if next_heading:
-        pattern = rf"## {re.escape(heading)}\n(.*?)\n## {re.escape(next_heading)}"
-    else:
-        pattern = rf"## {re.escape(heading)}\n(.*)"
-    match = re.search(pattern, content, re.DOTALL)
-    return match.group(1).strip() if match else default
-
-def load_existing_identity_defaults():
-    defaults = {}
-
-    gemini_path = os.path.join(BASE_DIR, "AGENTS.md")
-    if os.path.exists(gemini_path):
-        with open(gemini_path, "r", encoding="utf-8") as f:
-            agy = f.read()
-        defaults["name"] = _extract_md_field(agy, "Operator", defaults.get("name", ""))
-        defaults["exec_mode"] = _extract_md_field(agy, "Execution Mode", defaults.get("exec_mode", ""))
-        defaults["cog_level"] = _extract_md_field(agy, "Cognitive Level", defaults.get("cog_level", ""))
-        defaults["concise_mode"] = _extract_md_field(agy, "Conciseness", defaults.get("concise_mode", ""))
-        if "## ⚠️ EXPLICIT GUARDRAILS" in agy:
-            defaults["guardrails_block"] = T_EXPLICIT_GUARDRAILS
-
-    operator_path = os.path.join(CORE_DIR, "OPERATOR.md")
-    if os.path.exists(operator_path):
-        with open(operator_path, "r", encoding="utf-8") as f:
-            operator = f.read()
-        defaults["name"] = _extract_md_field(operator, "Name", defaults.get("name", ""))
-        defaults["stack"] = _extract_md_field(operator, "Tech Stack", defaults.get("stack", ""))
-        defaults["style"] = _extract_md_field(operator, "Style", defaults.get("style", ""))
-        defaults["physical"] = _extract_md_field(operator, "Age/Height/Weight", defaults.get("physical", ""))
-        defaults["rules"] = _extract_md_field(operator, "Life Rules", defaults.get("rules", ""))
-        defaults["goals"] = _extract_md_field(operator, "Primary Goal", defaults.get("goals", ""))
-        business = _extract_section(operator, "🏢 Business Intelligence", "🤖 Grok/Social Archetype", "")
-        if business:
-            defaults["business"] = business
-
-    operator_profile_path = os.path.join(CORE_DIR, "OPERATOR_PROFILE.md")
-    if os.path.exists(operator_profile_path):
-        with open(operator_profile_path, "r", encoding="utf-8") as f:
-            defaults["grok_profile"] = f.read().strip() or defaults.get("grok_profile", "")
-
-    config_path = os.path.join(AIM_CORE_DIR, "CONFIG.json")
-    if not os.path.exists(config_path):
-        config_path = os.path.join(CORE_DIR, "CONFIG.json")
-    if os.path.exists(config_path):
-        try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                config = json.load(f)
-            defaults["obsidian_path"] = config.get("settings", {}).get("obsidian_vault_path", defaults.get("obsidian_path", ""))
-            defaults["allowed_root"] = config.get("settings", {}).get("allowed_root", defaults.get("allowed_root", ""))
-        except Exception:
-            pass
-
-    return defaults
-
-
 _AIM_HOOK_NAMES = {
     "cognitive-mantra",
     "session-summarizer",
@@ -399,17 +300,59 @@ def trigger_bootstrap():
     bootstrap_path = os.path.join(AIM_CORE_DIR, "bootstrap_brain.py")
     try:
         subprocess.run([VENV_PYTHON, bootstrap_path], check=True)
-    except: print("[CRITICAL] Foundation Bootstrap failed.")
+    except Exception as exc:
+        print(f"[CRITICAL] Foundation Bootstrap failed: {exc}", file=sys.stderr)
+
+
+def _seed_default_lance_and_wiki(base_dir: str, os_dir: str) -> None:
+    """Seed `memory-wiki/` and `joshua_os/memory_lance` from bundled `default_lance` when `--clean` is passed."""
+    cli_name = os.path.basename(os.path.abspath(base_dir)) or "project"
+    wiki_dir = os.path.join(base_dir, "memory-wiki")
+    os.makedirs(os.path.join(wiki_dir, "pages"), exist_ok=True)
+    idx_path = os.path.join(wiki_dir, "index.md")
+    log_path = os.path.join(wiki_dir, "log.md")
+    if not os.path.isfile(idx_path):
+        with open(idx_path, "w", encoding="utf-8") as fh:
+            fh.write(f"# {cli_name} — Memory Wiki Index\n\n## Core Pages\n")
+    if not os.path.isfile(log_path):
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(f"# {cli_name} — Memory Wiki Log\n")
+
+    default_lance = os.path.join(os_dir, "assets", "default_lance")
+    active_lance = os.path.join(os_dir, "memory_lance")
+    if os.path.isdir(default_lance):
+        if os.path.isdir(active_lance):
+            shutil.rmtree(active_lance)
+        shutil.copytree(default_lance, active_lance)
+
 
 def init_workspace(args=None):
-    if args is None: args = []
+    if args is None:
+        args = []
+    if "--uninstall" in args:
+        import argparse
+
+        if AIM_CORE_DIR not in sys.path:
+            sys.path.insert(0, AIM_CORE_DIR)
+        from cli_memory import cmd_uninstall
+
+        cmd_uninstall(
+            argparse.Namespace(
+                yes=bool("--headless" in args or "--yes" in args or "-y" in args),
+                purge_memory=bool("--purge-memory" in args),
+                force_upstream=bool("--force-upstream" in args),
+            )
+        )
+        return
+
     is_interactive = "--headless" not in args
+    is_reinstall = "--reinstall" in args
+    is_clean = "--clean" in args
     persona_name = None
     if "--persona" in args:
-        try:
-            persona_name = args[args.index("--persona") + 1]
-        except ValueError:
-            pass
+        idx = args.index("--persona")
+        if idx + 1 < len(args):
+            persona_name = args[idx + 1]
 
     print("""
 --- A.I.M. SOVEREIGN INSTALLER ---""")
@@ -486,26 +429,43 @@ engrams/
         }, indent=2) + "\n"
     }
     
+    if is_reinstall:
+        existing_cfg = os.path.join(OS_DIR, ".aim_core", "CONFIG.json")
+        if os.path.isfile(existing_cfg):
+            shutil.copy2(existing_cfg, existing_cfg + ".bak")
+
     for fp, content in files.items():
         full_path = os.path.join(BASE_DIR, fp)
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        if not os.path.exists(full_path):
-            with open(full_path, "w") as f: f.write(content)
+        if not os.path.exists(full_path) or (is_reinstall and fp != "README.md"):
+            with open(full_path, "w", encoding="utf-8") as f:
+                f.write(content)
 
-    # 1.5. Ensure consumer .gitignore excludes OS exoskeleton (never ignoring memory-wiki/)
-    gitignore_path = os.path.join(BASE_DIR, ".gitignore")
-    required_ignores = ["joshua_os/", "aim", "aim.ps1", "aim.cmd", "workspace/", "archive/"]
-    existing_lines = []
-    if os.path.exists(gitignore_path):
-        with open(gitignore_path, "r", encoding="utf-8") as f:
-            existing_lines = [line.strip() for line in f.read().splitlines()]
-    missing = [e for e in required_ignores if e not in existing_lines and e.rstrip("/") not in existing_lines]
-    if missing:
-        with open(gitignore_path, "a", encoding="utf-8") as f:
-            if existing_lines and existing_lines[-1] != "":
-                f.write("\n")
-            for entry in missing:
-                f.write(f"{entry}\n")
+    if is_clean:
+        _seed_default_lance_and_wiki(BASE_DIR, OS_DIR)
+
+    # 1.5. Ensure consumer .gitignore excludes OS exoskeleton (skipping upstream aim-joshua repo)
+    if AIM_CORE_DIR not in sys.path:
+        sys.path.insert(0, AIM_CORE_DIR)
+    try:
+        from aim_cli import ensure_consumer_gitignore
+
+        ensure_consumer_gitignore(BASE_DIR)
+    except Exception:
+        if os.path.basename(os.path.abspath(BASE_DIR)) != "aim-joshua":
+            gitignore_path = os.path.join(BASE_DIR, ".gitignore")
+            required_ignores = ["joshua_os/", "aim", "aim.ps1", "aim.cmd", "workspace/", "archive/"]
+            existing_lines = []
+            if os.path.exists(gitignore_path):
+                with open(gitignore_path, "r", encoding="utf-8") as f:
+                    existing_lines = [line.strip() for line in f.read().splitlines()]
+            missing = [e for e in required_ignores if e not in existing_lines and e.rstrip("/") not in existing_lines]
+            if missing:
+                with open(gitignore_path, "a", encoding="utf-8") as f:
+                    if existing_lines and existing_lines[-1] != "":
+                        f.write("\n")
+                    for entry in missing:
+                        f.write(f"{entry}\n")
 
     # 1.6. Guarantee full AGENTS.md blueprint (never overwrite with a 7-line stub)
     provision_status = provision_agents_md(BASE_DIR, persona_name=persona_name)
@@ -533,7 +493,14 @@ engrams/
         print("       AGENTS.md will automatically prompt for your Operator Name on Turn 1,")
         print(f"       or paste {bootstrap_file} into your agent chat to run the full interview.")
         return
-        
+
+    if shutil.which("agy") is None or not sys.stdin.isatty():
+        reason = "'agy' CLI is not on PATH" if shutil.which("agy") is None else "non-interactive stdin detected"
+        print(f"[SUCCESS] J.O.S.H.U.A. OS Scaffolding Complete ({provision_status}).")
+        print(f"[INFO] Skipping automatic tmux onboarding spawn ({reason}).")
+        print(f"       Open this folder in your preferred agent CLI or paste {bootstrap_file} to run the interview.")
+        return
+
     import time
     from session_naming import build_agent_session_name
     session_name = build_agent_session_name("onboarding", BASE_DIR)
@@ -546,7 +513,7 @@ engrams/
 
     try:
         print(f"Spawning the Onboarding Architect in {session_name}...")
-        with open(bootstrap_file, "r") as f:
+        with open(bootstrap_file, "r", encoding="utf-8") as f:
             bootstrap_content = f.read()
             bootstrap_content = bootstrap_content.replace("aim_onboarding", session_name)
             

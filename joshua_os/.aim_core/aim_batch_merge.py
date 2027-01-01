@@ -12,14 +12,26 @@ def main():
     args = parser.parse_args()
 
     print("--- A.I.M. BATCH MERGE AUTOMATION ---")
-    
-    # Determine default branch
-    branch_res = run_cmd(["git", "branch", "--list"], capture_output=True, text=True)
-    default_branch = "master" if "master" in branch_res.stdout and "main" not in branch_res.stdout else "main"
+
+    # Determine default branch via exact ref match (#199)
+    branch_res = run_cmd(
+        ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    local_branches = {ln.strip() for ln in (branch_res.stdout or "").splitlines() if ln.strip()}
+    default_branch = "master" if ("master" in local_branches and "main" not in local_branches) else "main"
 
     # Get all remote branches
     res = run_cmd(["git", "branch", "-r"], capture_output=True, text=True, check=True)
-    branches = [line.strip().replace("origin/", "") for line in res.stdout.split("\n") if "origin/fix/issue-" in line]
+    branches = []
+    for raw_line in res.stdout.splitlines():
+        line = raw_line.strip()
+        if not line or "->" in line:
+            continue
+        if line.startswith("origin/fix/issue-"):
+            branches.append(line[len("origin/") :])
 
     if not branches:
         print("No open fix/issue-* branches found on origin.")
@@ -69,6 +81,9 @@ def main():
         print("[SUCCESS] All patches deployed to live repository.")
     elif successful_merges:
         print(f"\n[3/3] Skipped push. Run 'git push origin {default_branch}' manually when ready, or use --push flag next time.")
+
+    if failed_merges:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

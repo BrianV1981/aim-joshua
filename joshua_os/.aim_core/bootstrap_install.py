@@ -68,6 +68,67 @@ CONSUMER_GITIGNORE_ENTRIES = (
     "archive/",
 )
 
+RESERVED_SHELL_ALIAS_NAMES = frozenset(
+    {
+        "aim",
+        "test",
+        "cd",
+        "pwd",
+        "ls",
+        "rm",
+        "cp",
+        "mv",
+        "cat",
+        "echo",
+        "exit",
+        "exec",
+        "eval",
+        "source",
+        "export",
+        "alias",
+        "unalias",
+        "set",
+        "unset",
+        "true",
+        "false",
+        "python",
+        "python3",
+        "pip",
+        "git",
+        "gh",
+        "bash",
+        "sh",
+        "zsh",
+        "pwsh",
+        "powershell",
+        "cmd",
+        "sudo",
+        "if",
+        "then",
+        "else",
+        "fi",
+        "for",
+        "while",
+        "do",
+        "done",
+        "case",
+        "esac",
+    }
+)
+
+
+def sanitize_cli_alias_name(raw_name: str) -> str | None:
+    """Return a shell-safe `[A-Za-z_][A-Za-z0-9_-]{0,63}` alias identifier, or None if unsafe/reserved (#199)."""
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "-", (raw_name or "").strip()).strip("-")
+    if slug and slug[0].isdigit():
+        slug = f"aim-{slug}"
+    slug = slug[:64]
+    if not slug or not re.match(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$", slug):
+        return None
+    if slug.lower() in RESERVED_SHELL_ALIAS_NAMES:
+        return None
+    return slug
+
 
 def is_unsafe_target_dir(target_dir: str, home_dir: str | None = None) -> bool:
     """Refuse installation directly inside $HOME, POSIX `/`, or Windows drive roots (`C:\\`)."""
@@ -355,8 +416,17 @@ def _resolve_windows_documents_dir(home: Path) -> Path:
 
 
 def _register_windows_powershell_alias(target: Path, cli_name: str, home: Path) -> None:
-    """Register an ASCII-clean PowerShell function in $PROFILE (handles OneDrive Documents & clean installs)."""
+    """Register a sanitized, single-quote-escaped PowerShell function in $PROFILE (#199)."""
+    safe_name = sanitize_cli_alias_name(cli_name)
+    if not safe_name:
+        print(
+            f"    [WARN] Skipping PowerShell profile function for unsafe/reserved name {cli_name!r}; use .\\aim.ps1 instead.",
+            file=sys.stderr,
+        )
+        return
+
     ps_launcher = target / "aim.ps1"
+    ps_escaped = str(ps_launcher).replace("\r", "").replace("\n", "").replace("'", "''")
     docs_root = _resolve_windows_documents_dir(home)
 
     target_dirs = [docs_root / "WindowsPowerShell"]
@@ -364,15 +434,18 @@ def _register_windows_powershell_alias(target: Path, cli_name: str, home: Path) 
     if ps7_dir.is_dir() or shutil.which("pwsh"):
         target_dirs.append(ps7_dir)
 
-    fn_line = f'function {cli_name} {{ & "{ps_launcher}" @args }}'
-    marker = f"function {cli_name} "
+    fn_line = f"function {safe_name} {{ & '{ps_escaped}' @args }}"
+    pattern = re.compile(rf"^function {re.escape(safe_name)} \{{.*\}}[ \t]*$", re.MULTILINE)
     for ps_dir in target_dirs:
         ps_dir.mkdir(parents=True, exist_ok=True)
         profile_file = ps_dir / "Microsoft.PowerShell_profile.ps1"
         existing = profile_file.read_text(encoding="utf-8", errors="ignore") if profile_file.is_file() else ""
-        if marker not in existing:
+        if pattern.search(existing):
+            updated = pattern.sub(lambda _: fn_line, existing)
+            profile_file.write_text(updated, encoding="utf-8")
+        else:
             sep = "" if (not existing or existing.endswith("\n")) else "\n"
-            profile_file.write_text(f"{existing}{sep}# A.I.M. CLI - {cli_name}\n{fn_line}\n", encoding="utf-8")
+            profile_file.write_text(f"{existing}{sep}# A.I.M. CLI - {safe_name}\n{fn_line}\n", encoding="utf-8")
 
 
 def install_project(
@@ -567,12 +640,19 @@ def install_project(
                 pass
 
         if not skip_shell_rc:
-            if os.name == "nt":
-                _register_windows_powershell_alias(target, cli_name, home)
+            safe_alias = sanitize_cli_alias_name(cli_name)
+            if not safe_alias:
+                print(
+                    f"    [WARN] Skipping shell alias registration for unsafe/reserved folder name {cli_name!r}; "
+                    "use ./aim (or .\\aim.ps1) instead.",
+                    file=sys.stderr,
+                )
+            elif os.name == "nt":
+                _register_windows_powershell_alias(target, safe_alias, home)
             else:
                 alias_sh = dst_os / "link_cli_alias.sh"
                 if alias_sh.is_file() and shutil.which("bash"):
-                    subprocess.run(["bash", str(alias_sh), str(target), cli_name], check=False)
+                    subprocess.run(["bash", str(alias_sh), str(target), safe_alias], check=False)
 
         return target
     finally:
@@ -622,9 +702,11 @@ def main(argv: list[str] | None = None) -> int:
         print("  1. .\\aim.ps1 doctor   (or: aim.cmd doctor)")
         print("  2. Customize AGENTS.md and run: .\\aim.ps1 index")
     else:
+        safe_hint = sanitize_cli_alias_name(installed.name)
+        alias_hint = f"       (or: {safe_hint} doctor)" if safe_hint else ""
         print("Next steps:")
         print("  1. source ~/.bashrc   (or ~/.zshrc)")
-        print(f"  2. ./aim doctor       (or: {installed.name} doctor)")
+        print(f"  2. ./aim doctor{alias_hint}")
         print("  3. Customize AGENTS.md and run: ./aim index")
     return 0
 

@@ -97,8 +97,22 @@ def cmd_core_memory(args):
                 "- [Empty]\n"
             )
 
-    editor = os.environ.get("EDITOR", "notepad" if os.name == "nt" else "nano")
-    rc = subprocess.call([editor, core_mem_file])
+    import shlex
+
+    raw_editor = (os.environ.get("EDITOR") or os.environ.get("VISUAL") or "").strip()
+    default_editor = "notepad" if os.name == "nt" else "nano"
+    try:
+        editor_cmd = shlex.split(raw_editor, posix=(os.name != "nt")) if raw_editor else [default_editor]
+    except ValueError:
+        editor_cmd = [raw_editor] if raw_editor else [default_editor]
+    if not editor_cmd:
+        editor_cmd = [default_editor]
+    if os.name == "nt":
+        editor_cmd = [
+            tok[1:-1] if len(tok) >= 2 and tok[0] == '"' and tok[-1] == '"' else tok
+            for tok in editor_cmd
+        ]
+    rc = subprocess.call(editor_cmd + [core_mem_file])
     if rc != 0:
         sys.exit(rc)
 
@@ -362,11 +376,47 @@ def cmd_bug_operator(args):
         sys.exit(1)
 
 
+_VALID_FIX_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _validate_fix_id(raw_id: str) -> str:
+    """Validate worktree issue/task ID against path traversal and git ref injection (#199)."""
+    clean = str(raw_id or "").strip()
+    if not clean or ".." in clean or not _VALID_FIX_ID_RE.match(clean):
+        raise ValueError(
+            f"Invalid issue/task ID {raw_id!r}. Use 1-64 alphanumeric, '.', '_', or '-' characters (no '..' or slashes)."
+        )
+    return clean
+
+
+def _detect_default_branch(repo_dir: str) -> str:
+    """Resolve repository default branch ('main' or 'master') via exact ref match (#199)."""
+    res = run_cmd(
+        ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    local_refs = {ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()}
+    if "master" in local_refs and "main" not in local_refs:
+        return "master"
+    return "main"
+
+
 def cmd_fix(args):
     """Spawns a Git Worktree for a specific Issue or task ID."""
-    issue_id = args.id
+    try:
+        issue_id = _validate_fix_id(args.id)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
     branch_name = f"fix/issue-{issue_id}"
+    workspace_base = os.path.realpath(os.path.join(PROJECT_ROOT, "workspace"))
     worktree_path = os.path.join(PROJECT_ROOT, "workspace", f"issue-{issue_id}")
+    if os.path.commonpath([workspace_base, os.path.realpath(worktree_path)]) != workspace_base:
+        print(f"[ERROR] Worktree path escaped workspace directory: {worktree_path!r}", file=sys.stderr)
+        sys.exit(1)
     print(f"--- A.I.M. FACTORY FLOOR (Issue #{issue_id}) ---")
     head_chk = run_cmd(
         ["git", "rev-parse", "--verify", "HEAD"],
@@ -428,12 +478,31 @@ def cmd_prune_remote(args):
     print("--- A.I.M. REMOTE BRANCH PRUNE ---")
     include_local = bool(getattr(args, "include_local", False))
     try:
+        has_origin = (
+            run_cmd(
+                ["git", "remote", "get-url", "origin"],
+                cwd=BASE_DIR,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if has_origin:
+            run_cmd(
+                ["git", "fetch", "--prune", "origin"],
+                cwd=BASE_DIR,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
         result = run_cmd(["git", "branch", "-r"], cwd=BASE_DIR, capture_output=True, text=True, check=True)
         branches = [b.strip() for b in result.stdout.split("\n") if b.strip() and "->" not in b]
 
         open_prs = set()
         pr_result = run_cmd(
-            ["gh", "pr", "list", "--state", "open", "--json", "headRefName"],
+            ["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "headRefName"],
             cwd=BASE_DIR,
             capture_output=True,
             text=True,
@@ -548,16 +617,23 @@ def cmd_promote(args):
     print("--- A.I.M. PHASE PROMOTION ---")
     try:
         current_dir = os.getcwd()
-        in_worktree = "workspace/issue-" in current_dir.replace("\\", "/")
-
-        common_dir = run_cmd(
-            ["git", "rev-parse", "--git-common-dir"],
+        wt_top = run_cmd(
+            ["git", "rev-parse", "--show-toplevel"],
             cwd=current_dir,
             capture_output=True,
             text=True,
             check=True,
         ).stdout.strip()
-        repo_root = os.path.dirname(os.path.abspath(os.path.join(current_dir, common_dir)))
+        worktree_root = os.path.abspath(wt_top)
+
+        common_dir = run_cmd(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=worktree_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        repo_root = os.path.dirname(os.path.abspath(os.path.join(worktree_root, common_dir)))
 
         if not os.path.isdir(os.path.join(repo_root, ".git")):
             print(
@@ -566,13 +642,13 @@ def cmd_promote(args):
             )
             sys.exit(1)
 
-        branches = run_cmd(
-            ["git", "branch", "--list"], cwd=repo_root, capture_output=True, text=True, check=True
-        ).stdout
-        default_branch = "master" if "master" in branches and "main" not in branches else "main"
+        in_worktree = os.path.normcase(os.path.realpath(worktree_root)) != os.path.normcase(
+            os.path.realpath(repo_root)
+        )
+        default_branch = _detect_default_branch(repo_root)
 
         result = run_cmd(
-            ["git", "branch", "--show-current"], cwd=current_dir, capture_output=True, text=True, check=True
+            ["git", "branch", "--show-current"], cwd=worktree_root, capture_output=True, text=True, check=True
         )
         current_branch = result.stdout.strip()
 
@@ -586,14 +662,14 @@ def cmd_promote(args):
         # Safety Gate 1: Refuse to promote or --force-remove a dirty worktree (#135)
         wt_status = run_cmd(
             ["git", "status", "--porcelain"],
-            cwd=current_dir,
+            cwd=worktree_root,
             capture_output=True,
             text=True,
             check=True,
         ).stdout.strip()
         if wt_status:
             print(
-                f"[ERROR] Worktree '{current_dir}' has uncommitted or untracked changes:\n{wt_status}\n"
+                f"[ERROR] Worktree '{worktree_root}' has uncommitted or untracked changes:\n{wt_status}\n"
                 "Commit, stash, or clean all worktree files before running promote.",
                 file=sys.stderr,
             )
@@ -665,11 +741,16 @@ def cmd_promote(args):
                 )
 
             print(f"[2/5] Backing up current '{default_branch}' to '{archive_branch}'...")
+            # Create and push archive ref without switching repo_root off default_branch (#199)
             run_cmd(
-                ["git", "checkout", "-b", archive_branch], cwd=repo_root, check=True, capture_output=True, text=True
+                ["git", "branch", "-f", archive_branch, default_branch],
+                cwd=repo_root,
+                check=True,
+                capture_output=True,
+                text=True,
             )
             run_cmd(
-                ["git", "push", "-u", "origin", archive_branch],
+                ["git", "push", "origin", f"refs/heads/{archive_branch}:refs/heads/{archive_branch}"],
                 cwd=repo_root,
                 check=True,
                 capture_output=True,
@@ -677,7 +758,6 @@ def cmd_promote(args):
             )
 
             print(f"[3/5] Merging '{current_branch}' into {default_branch}...")
-            run_cmd(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
             run_cmd(
                 ["git", "merge", current_branch, "--no-edit"], cwd=repo_root, check=True, capture_output=True, text=True
             )
@@ -689,7 +769,13 @@ def cmd_promote(args):
         else:
             print(f"[2/5] Local-only repository (no 'origin' remote): backing up '{default_branch}' to '{archive_branch}'...")
             run_cmd(["git", "checkout", default_branch], cwd=repo_root, check=True, capture_output=True, text=True)
-            run_cmd(["git", "branch", archive_branch], cwd=repo_root, check=True, capture_output=True, text=True)
+            run_cmd(
+                ["git", "branch", "-f", archive_branch, default_branch],
+                cwd=repo_root,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
 
             print(f"[3/5] Merging '{current_branch}' into {default_branch}...")
             run_cmd(
@@ -702,19 +788,32 @@ def cmd_promote(args):
             os.chdir(repo_root)
             # Safe because wt_status verified 0 modified/untracked files; --force only clears gitignored CONFIG.json/__pycache__
             rm_res = run_cmd(
-                ["git", "worktree", "remove", current_dir, "--force"],
+                ["git", "worktree", "remove", worktree_root, "--force"],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
             )
             if rm_res.returncode != 0:
                 if os.name == "nt":
-                    # On Windows, a parent shell (cmd/pwsh) invoked from inside current_dir holds an open handle
-                    # preventing final rmdir; clean contents and prune git worktree metadata cleanly.
-                    shutil.rmtree(current_dir, ignore_errors=True)
-                    wt_admin = os.path.join(repo_root, ".git", "worktrees", os.path.basename(current_dir))
-                    if os.path.isdir(wt_admin):
-                        shutil.rmtree(wt_admin, ignore_errors=True)
+                    # On Windows, a parent shell (cmd/pwsh) invoked from inside worktree_root holds an open handle
+                    # preventing final rmdir; clean contents and prune matching git worktree metadata cleanly.
+                    shutil.rmtree(worktree_root, ignore_errors=True)
+                    wt_meta_root = os.path.join(repo_root, ".git", "worktrees")
+                    norm_wt = os.path.normcase(os.path.realpath(worktree_root))
+                    if os.path.isdir(wt_meta_root):
+                        for entry in os.listdir(wt_meta_root):
+                            cand_admin = os.path.join(wt_meta_root, entry)
+                            gitdir_file = os.path.join(cand_admin, "gitdir")
+                            matched = entry == os.path.basename(worktree_root)
+                            if not matched and os.path.isfile(gitdir_file):
+                                try:
+                                    with open(gitdir_file, "r", encoding="utf-8", errors="ignore") as gf:
+                                        pointed = os.path.dirname(os.path.abspath(gf.read().strip()))
+                                    matched = os.path.normcase(os.path.realpath(pointed)) == norm_wt
+                                except OSError:
+                                    matched = False
+                            if matched and os.path.isdir(cand_admin):
+                                shutil.rmtree(cand_admin, ignore_errors=True)
                     run_cmd(
                         ["git", "worktree", "prune"],
                         cwd=repo_root,
@@ -793,16 +892,24 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
         with open(version_path, "r", encoding="utf-8") as vf:
             version_str = vf.read().strip() or "v1.0.0"
 
-    for rel_file in ("VERSION", "CHANGELOG.md"):
+    for rel_file in ("VERSION", "CHANGELOG.md", "pyproject.toml"):
         if os.path.isfile(os.path.join(work_dir, rel_file)):
             run_cmd(["git", "add", rel_file], cwd=work_dir, check=False, capture_output=True)
-    if is_upstream_engine_repo(work_dir) and os.path.isfile(os.path.join(work_dir, "joshua_os", "VERSION")):
-        run_cmd(
-            ["git", "add", os.path.join("joshua_os", "VERSION")],
-            cwd=work_dir,
-            check=False,
-            capture_output=True,
-        )
+    if is_upstream_engine_repo(work_dir):
+        if os.path.isfile(os.path.join(work_dir, "joshua_os", "VERSION")):
+            run_cmd(
+                ["git", "add", os.path.join("joshua_os", "VERSION")],
+                cwd=work_dir,
+                check=False,
+                capture_output=True,
+            )
+        if os.path.isdir(os.path.join(work_dir, "joshua_os", "joshua_os_docs")):
+            run_cmd(
+                ["git", "add", os.path.join("joshua_os", "joshua_os_docs")],
+                cwd=work_dir,
+                check=False,
+                capture_output=True,
+            )
 
     if include_untracked:
         run_cmd(["git", "add", "-A"], cwd=work_dir, check=True)
@@ -836,6 +943,74 @@ def git_push_changes(msg, cwd=None, include_untracked=False):
     print(f"Successfully pushed A.I.M. version: {version_str}")
 
 
+_SEMVER_PARSE_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:[-+][A-Za-z0-9._-]+)?$")
+_CC_MAJOR_RE = re.compile(r"^[A-Za-z]+(?:\([^)]+\))?!:")
+_CC_MINOR_RE = re.compile(r"^feat(?:\([^)]+\))?:", re.IGNORECASE)
+_CC_PATCH_RE = re.compile(r"^(?:fix|perf|security)(?:\([^)]+\))?:", re.IGNORECASE)
+
+
+def _classify_semantic_bump(msg: str) -> str:
+    """Classify commit message into 'major', 'minor', 'patch', or 'none' (#153, #199)."""
+    text = (msg or "").strip()
+    if text.startswith("BREAKING CHANGE:") or "\nBREAKING CHANGE:" in text or _CC_MAJOR_RE.match(text):
+        return "major"
+    if text.startswith("Feature:") or _CC_MINOR_RE.match(text):
+        return "minor"
+    if text.startswith("Fix:") or _CC_PATCH_RE.match(text):
+        return "patch"
+    return "none"
+
+
+def _parse_current_semver(raw_version: str) -> tuple[int, int, int]:
+    """Parse `vMAJOR.MINOR.PATCH` without corrupting versions containing '202' (e.g. v1.202.0) (#199)."""
+    m = _SEMVER_PARSE_RE.match((raw_version or "").strip())
+    if not m:
+        return (1, 0, 0)
+    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    # Only reset legacy pre-SemVer calendar stamps like 2026.x.y (major >= 2020)
+    if major >= 2020:
+        return (1, 0, 0)
+    return (major, minor, patch)
+
+
+def _sync_pyproject_and_docs_version(base_dir: str, os_dir: str, old_version: str, new_version: str) -> None:
+    """Keep `pyproject.toml` and `joshua_os_docs/` version stamps in lockstep during `cmd_push` (#199)."""
+    bare_new = new_version.lstrip("v")
+    pyproject_path = os.path.join(base_dir, "pyproject.toml")
+    if os.path.isfile(pyproject_path):
+        with open(pyproject_path, "r", encoding="utf-8") as fh:
+            pyproj = fh.read()
+        updated_pyproj = re.sub(
+            r'(?m)^(version\s*=\s*")[^"]+(")',
+            lambda m: f"{m.group(1)}{bare_new}{m.group(2)}",
+            pyproj,
+            count=1,
+        )
+        if updated_pyproj != pyproj:
+            with open(pyproject_path, "w", encoding="utf-8") as fh:
+                fh.write(updated_pyproj)
+
+    docs_dir = os.path.join(os_dir, "joshua_os_docs")
+    old_norm = f"v{old_version.lstrip('v')}"
+    if is_upstream_engine_repo(base_dir) and os.path.isdir(docs_dir) and old_norm != new_version:
+        for root, _dirs, files in os.walk(docs_dir):
+            for fname in files:
+                if not fname.endswith(".md"):
+                    continue
+                fpath = os.path.join(root, fname)
+                with open(fpath, "r", encoding="utf-8") as fh:
+                    doc_text = fh.read()
+                updated_doc = doc_text.replace(old_norm, new_version)
+                if fname == "SCRIPT_MAP.md" and new_version not in updated_doc.splitlines()[0]:
+                    lines = updated_doc.splitlines(keepends=True)
+                    if lines:
+                        lines[0] = re.sub(r"v\d+\.\d+\.\d+", new_version, lines[0])
+                        updated_doc = "".join(lines)
+                if updated_doc != doc_text:
+                    with open(fpath, "w", encoding="utf-8") as fh:
+                        fh.write(updated_doc)
+
+
 def cmd_push(args):
     """Pure-Python Semantic Release and Git push pipeline."""
     msg = args.message
@@ -850,18 +1025,9 @@ def cmd_push(args):
             with open(version_file, "r", encoding="utf-8") as f:
                 current_version = f.read().strip()
 
-        if len(current_version.split(".")) != 3 or "202" in current_version:
-            current_version = "v1.0.0"
-
-        major, minor, patch = map(int, current_version.lstrip("v").split("."))
-
-        bump_type = "none"
-        if msg.startswith("BREAKING CHANGE:"):
-            bump_type = "major"
-        elif msg.startswith("Feature:") or msg.startswith("feat:"):
-            bump_type = "minor"
-        elif msg.startswith("Fix:") or msg.startswith("fix:"):
-            bump_type = "patch"
+        major, minor, patch = _parse_current_semver(current_version)
+        normalized_current = f"v{major}.{minor}.{patch}"
+        bump_type = _classify_semantic_bump(msg)
 
         if bump_type == "major":
             major += 1
@@ -876,13 +1042,14 @@ def cmd_push(args):
         new_version = f"v{major}.{minor}.{patch}"
 
         if bump_type != "none":
-            print(f"[1/2] Bumping version: {current_version} -> {new_version}")
+            print(f"[1/2] Bumping version: {normalized_current} -> {new_version}")
             with open(version_file, "w", encoding="utf-8") as f:
                 f.write(f"{new_version}\n")
             os_version_file = os.path.join(OS_DIR, "VERSION")
             if os.path.isdir(OS_DIR):
                 with open(os_version_file, "w", encoding="utf-8") as of:
                     of.write(f"{new_version}\n")
+            _sync_pyproject_and_docs_version(BASE_DIR, OS_DIR, normalized_current, new_version)
 
             date_str = datetime.now().strftime("%Y-%m-%d")
             log_entry = f"## [{new_version}] - {date_str}\n- {msg}\n\n"
@@ -904,7 +1071,7 @@ def cmd_push(args):
 
     print("[2/2] Deploying to GitHub...")
     try:
-        git_push_changes(msg, include_untracked=getattr(args, "include_untracked", False))
+        git_push_changes(msg, cwd=BASE_DIR, include_untracked=getattr(args, "include_untracked", False))
     except subprocess.CalledProcessError as e:
         print(f"Error: Git push failed with exit code {e.returncode}", file=sys.stderr)
         sys.exit(e.returncode)
@@ -925,12 +1092,19 @@ def cmd_handoff(args):
 
 
 def cmd_init(args):
-    """Dispatches to aim_init.py (New User Setup)."""
+    """Dispatches to aim_init.py (New User Setup) or safely delegates --uninstall (#199)."""
+    if getattr(args, "uninstall", False):
+        cmd_uninstall(
+            argparse.Namespace(
+                yes=bool(getattr(args, "headless", False)),
+                purge_memory=False,
+                force_upstream=False,
+            )
+        )
+        return
     init_args = []
     if args.reinstall:
         init_args.append("--reinstall")
-    if args.uninstall:
-        init_args.append("--uninstall")
     if args.light:
         init_args.append("--light")
     if getattr(args, "headless", False):
@@ -940,7 +1114,7 @@ def cmd_init(args):
     if getattr(args, "clean", False):
         init_args.append("--clean")
     try:
-        run_cmd([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_init.py")] + init_args, check=True)
+        run_cmd([VENV_PYTHON, _resolve_core_script(os.path.join(AIM_CORE_DIR, "aim_init.py"))] + init_args, check=True)
     except subprocess.CalledProcessError as e:
         print(f"[ERROR] 'aim init' failed: {e}", file=sys.stderr)
         sys.exit(e.returncode or 1)

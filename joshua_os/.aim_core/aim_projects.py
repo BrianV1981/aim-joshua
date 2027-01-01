@@ -369,8 +369,8 @@ def _repos_match(expected_repo: str, item_repo: str) -> bool:
     return exp.split("/")[-1] == act.split("/")[-1]
 
 
-def normalize_item(item: dict) -> dict:
-    """Flatten gh project item JSON into agent-friendly fields."""
+def normalize_item(item: dict, status_field: str = "Status") -> dict:
+    """Flatten gh project item JSON into agent-friendly fields (#199: honors custom status_field)."""
     content = item.get("content") if isinstance(item.get("content"), dict) else {}
     title = (
         item.get("title")
@@ -394,20 +394,31 @@ def normalize_item(item: dict) -> dict:
         if m:
             repo = m.group(1)
     status = None
-    # Prefer explicit status fields from various gh shapes
-    for key in ("status", "Status"):
-        if isinstance(item.get(key), dict):
-            status = item[key].get("name") or item[key].get("option")
-        elif isinstance(item.get(key), str):
-            status = item[key]
+    wanted_field_low = (status_field or "Status").strip().lower()
+    target_keys_low = {wanted_field_low, "status"}
+    for raw_k, raw_v in item.items():
+        if str(raw_k).strip().lower() not in target_keys_low:
+            continue
+        if isinstance(raw_v, dict):
+            cand = raw_v.get("name") or raw_v.get("option")
+            if cand:
+                status = cand
+                if str(raw_k).strip().lower() == wanted_field_low:
+                    break
+        elif isinstance(raw_v, str) and raw_v.strip():
+            status = raw_v
+            if str(raw_k).strip().lower() == wanted_field_low:
+                break
     if not status and isinstance(item.get("fieldValues"), dict):
         nodes = item["fieldValues"].get("nodes") or []
         for n in nodes:
             if not isinstance(n, dict):
                 continue
-            fname = ((n.get("field") or {}).get("name") or "").lower()
-            if fname == "status":
+            fname = ((n.get("field") or {}).get("name") or "").strip().lower()
+            if fname in target_keys_low:
                 status = n.get("name") or n.get("text")
+                if fname == wanted_field_low and status:
+                    break
     return {
         "id": item.get("id"),
         "title": title,
@@ -420,12 +431,17 @@ def normalize_item(item: dict) -> dict:
     }
 
 
-def find_item_by_issue(items: list, issue_number: int, repo: Optional[str] = None) -> Optional[dict]:
+def find_item_by_issue(
+    items: list,
+    issue_number: int,
+    repo: Optional[str] = None,
+    status_field: str = "Status",
+) -> Optional[dict]:
     unattributed_match: Optional[dict] = None
     for it in items:
         if not isinstance(it, dict):
             continue
-        n = it if ("raw" in it and "repository" in it) else normalize_item(it)
+        n = it if ("raw" in it and "repository" in it) else normalize_item(it, status_field=status_field)
         if n.get("number") is None:
             continue
         try:
@@ -466,7 +482,8 @@ def set_issue_status(
     option = resolve_status_option(field, status_wanted)
 
     items = list_items(owner, number, limit=500)
-    match = find_item_by_issue(items, issue_number, cfg.get("repo"))
+    sf_name = cfg.get("status_field") or "Status"
+    match = find_item_by_issue(items, issue_number, cfg.get("repo"), status_field=sf_name)
     if not match or not match.get("id"):
         # Try adding the issue to the project first
         repo = cfg.get("repo")
@@ -498,14 +515,14 @@ def set_issue_status(
         try:
             added_obj = json.loads((add.stdout or "").strip())
             if isinstance(added_obj, dict) and added_obj.get("id"):
-                match = normalize_item(added_obj)
+                match = normalize_item(added_obj, status_field=sf_name)
                 if not match.get("number"):
                     match["number"] = issue_number
         except Exception:
             match = None
         if not match or not match.get("id"):
             items = list_items(owner, number, limit=500)
-            match = find_item_by_issue(items, issue_number, repo)
+            match = find_item_by_issue(items, issue_number, repo, status_field=sf_name)
         if not match or not match.get("id"):
             _eprint(f"[ERROR] Issue #{issue_number} still not found after item-add.")
             sys.exit(1)
@@ -537,19 +554,69 @@ def set_issue_status(
     print(f"  project: {owner}/{number} ({meta.get('title') or ''})")
 
 
+def _resolve_board_status_filter(cfg: dict, status_filter: str) -> tuple[str, str]:
+    """Resolve `board --status <alias|name>` against configured `status_field` and `STATUS_ALIASES` (#199)."""
+    field_name = (cfg.get("status_field") or "Status").strip() or "Status"
+    wanted = status_filter.strip()
+    alias_key = wanted.lower().replace("_", "-").replace(" ", "-")
+    fallback_val = (STATUS_ALIASES.get(alias_key) or [wanted])[0]
+
+    number = cfg.get("number")
+    owner = cfg.get("owner")
+    if number and owner and (alias_key in STATUS_ALIASES or field_name.lower() != "status"):
+        proc = _run_gh(
+            ["project", "field-list", str(number), "--owner", str(owner), "-L", "50", "--format", "json"],
+            check=False,
+        )
+        if proc.returncode == 0 and (proc.stdout or "").strip():
+            try:
+                payload = json.loads(proc.stdout)
+                fields = (
+                    payload
+                    if isinstance(payload, list)
+                    else (payload.get("fields") or payload.get("items") or payload.get("nodes") or [])
+                )
+                for f in fields:
+                    if not isinstance(f, dict):
+                        continue
+                    fname = (f.get("name") or "").strip()
+                    if fname.lower() != field_name.lower():
+                        continue
+                    field_name = fname
+                    options = [
+                        o.get("name")
+                        for o in (f.get("options") or [])
+                        if isinstance(o, dict) and o.get("name")
+                    ]
+                    for opt in options:
+                        if opt.lower() == wanted.lower() or opt.lower().replace(" ", "-") == alias_key:
+                            return field_name, opt
+                    for cand in (STATUS_ALIASES.get(alias_key) or []):
+                        for opt in options:
+                            if opt.lower() == cand.lower():
+                                return field_name, opt
+                    for opt in options:
+                        if alias_key in opt.lower().replace(" ", "-"):
+                            return field_name, opt
+            except Exception:
+                pass
+    return field_name, fallback_val
+
+
 def print_board(cfg: dict, status_filter: Optional[str], limit: int, as_json: bool) -> None:
     number = require_project_number(cfg)
     owner = cfg["owner"]
+    sf_name = cfg.get("status_field") or "Status"
+    resolved_status: Optional[str] = None
     query = None
     if status_filter:
-        # Projects filter syntax: status:Name — quote multi-word
-        if " " in status_filter:
-            query = f'status:"{status_filter}"'
-        else:
-            query = f"status:{status_filter}"
+        sf_name, resolved_status = _resolve_board_status_filter(cfg, status_filter)
+        q_field = "status" if sf_name.lower() == "status" else (f'"{sf_name}"' if " " in sf_name else sf_name)
+        q_val = f'"{resolved_status}"' if " " in resolved_status else resolved_status
+        query = f"{q_field}:{q_val}"
 
     items = list_items(owner, number, limit=limit, query=query)
-    normalized = [normalize_item(i) for i in items]
+    normalized = [normalize_item(i, status_field=sf_name) for i in items]
 
     if as_json:
         # Drop raw for cleaner agent JSON
@@ -793,7 +860,12 @@ def main(argv: Optional[list[str]] = None) -> None:
     elif args.action == "view":
         number = require_project_number(cfg)
         items = list_items(cfg["owner"], number, limit=500)
-        match = find_item_by_issue(items, args.issue, cfg.get("repo"))
+        match = find_item_by_issue(
+            items,
+            args.issue,
+            cfg.get("repo"),
+            status_field=cfg.get("status_field") or "Status",
+        )
         if not match:
             print(f"[!] #{args.issue} not found on project {number}")
         else:

@@ -95,6 +95,16 @@ def probe_embedding_provider(timeout=2.0):
             url = endpoint if "/embeddings" in endpoint else f"{endpoint.rstrip('/')}/v1/embeddings"
             headers = {"Content-Type": "application/json"}
             api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("AIM_EMBEDDING_API_KEY")
+            if not api_key:
+                try:
+                    import keyring
+
+                    api_key = (
+                        keyring.get_password("aim-system", "embedding-api-key")
+                        or keyring.get_password("aim-system", "openai-api-key")
+                    )
+                except Exception:
+                    api_key = None
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
             payload = {"model": model, "input": "aim doctor embedding probe"}
@@ -183,6 +193,9 @@ def run_doctor(argv=None):
         print("[OK] Python Version")
 
     root_dir = _resolve_active_os_dir()
+    if args.fix:
+        for action in apply_fixes(root_dir):
+            print(f"[FIX] {action}")
 
     if os.path.exists(os.path.join(root_dir, "memory_lance")):
         print("[OK] Memory Subsystem")
@@ -264,10 +277,6 @@ def run_doctor(argv=None):
             f"[WARNING] Embedding Provider ({label}) unreachable — semantic search degraded to lexical-only ({reason})."
         )
         warning_count += 1
-
-    if args.fix:
-        for action in apply_fixes(root_dir):
-            print(f"[FIX] {action}")
 
     print("--- DOCTOR COMPLETE ---")
     return _compute_exit_code(has_errors, warning_count, args.strict)

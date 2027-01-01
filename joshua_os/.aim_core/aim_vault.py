@@ -14,12 +14,20 @@ def set_key(service, key_name, value=None):
     if not value:
         console.print("[red]Error: Value cannot be empty.[/red]")
         return False
-    keyring.set_password(service, key_name, value)
+    try:
+        keyring.set_password(service, key_name, value)
+    except Exception as exc:
+        console.print(f"[red]Error: Keyring backend unavailable ({exc}).[/red]")
+        return False
     console.print(f"[green]Success: {service}:{key_name} stored in vault.[/green]")
     return True
 
+
 def get_key(service, key_name):
-    return keyring.get_password(service, key_name)
+    try:
+        return keyring.get_password(service, key_name)
+    except Exception:
+        return None
 
 def list_keys():
     # Keyring doesn't easily list keys, so we track common A.I.M. keys

@@ -10,7 +10,7 @@ set -euo pipefail
 
 PROJECT_ROOT="${1:-$(pwd)}"
 PROJECT_ROOT="$(cd "$PROJECT_ROOT" && pwd)"
-CLI_NAME="${2:-$(basename "$PROJECT_ROOT")}"
+RAW_CLI_NAME="${2:-$(basename "$PROJECT_ROOT")}"
 
 VENV_PY="$PROJECT_ROOT/joshua_os/venv/bin/python3"
 CLI_PY="$PROJECT_ROOT/joshua_os/.aim_core/aim_cli.py"
@@ -23,32 +23,73 @@ if [[ ! -f "$VENV_PY" ]]; then
   echo "[WARN] link_cli_alias: venv python not found at $VENV_PY (alias still written)"
 fi
 
-RC_FILE="$HOME/.bashrc"
-if [[ -f "$HOME/.zshrc" ]] || [[ "${SHELL:-}" == *"zsh"* ]]; then
-  RC_FILE="$HOME/.zshrc"
-fi
+# Resolve target RC file from active $SHELL first before falling back to ~/.zshrc (#199)
+case "$(basename "${SHELL:-}")" in
+  zsh)
+    RC_FILE="$HOME/.zshrc"
+    ;;
+  bash)
+    RC_FILE="$HOME/.bashrc"
+    ;;
+  *)
+    if [[ -f "$HOME/.zshrc" ]] && [[ ! -f "$HOME/.bashrc" ]]; then
+      RC_FILE="$HOME/.zshrc"
+    else
+      RC_FILE="$HOME/.bashrc"
+    fi
+    ;;
+esac
 
-SED_ALIAS="alias ${CLI_NAME}='NODE_OPTIONS=\"--max-old-space-size=8192\" \"${VENV_PY}\" \"${CLI_PY}\"'"
+# Sanitize CLI_NAME and build single-quote-escaped POSIX alias atomically via Python (#199)
+CLI_NAME="$(python3 - "$RC_FILE" "$RAW_CLI_NAME" "$PROJECT_ROOT" "$VENV_PY" "$CLI_PY" <<'PY'
+import os
+import re
+import sys
+import tempfile
 
-if [[ ! -f "$RC_FILE" ]]; then
-  touch "$RC_FILE"
-fi
+rc_path, raw_name, proj_root, venv_py, cli_py = sys.argv[1:6]
+RESERVED = {
+    "aim", "test", "cd", "pwd", "ls", "rm", "cp", "mv", "cat", "echo",
+    "exit", "exec", "eval", "source", "export", "alias", "unalias",
+    "set", "unset", "true", "false", "python", "python3", "pip", "git",
+    "gh", "bash", "sh", "zsh", "pwsh", "powershell", "cmd", "sudo",
+    "if", "then", "else", "fi", "for", "while", "do", "done", "case", "esac",
+}
 
-if ! grep -q "alias ${CLI_NAME}=" "$RC_FILE" 2>/dev/null; then
-  {
-    echo ""
-    echo "# A.I.M. CLI - ${CLI_NAME} (project: ${PROJECT_ROOT})"
-    echo "$SED_ALIAS"
-  } >> "$RC_FILE"
-  echo "    [SUCCESS] Alias '${CLI_NAME}' added to $RC_FILE"
-else
-  python3 - "$RC_FILE" "$CLI_NAME" "$SED_ALIAS" <<'PY'
-import os, re, sys, tempfile
-rc_path, cli_name, alias_line = sys.argv[1], sys.argv[2], sys.argv[3]
-with open(rc_path, "r", encoding="utf-8", errors="replace") as fh:
-    text = fh.read()
-pattern = re.compile(rf"^alias {re.escape(cli_name)}=.*$", re.MULTILINE)
-updated = pattern.sub(lambda _: alias_line, text)
+slug = re.sub(r"[^A-Za-z0-9_-]+", "-", (raw_name or "").strip()).strip("-")
+if slug and slug[0].isdigit():
+    slug = f"aim-{slug}"
+slug = slug[:64]
+
+if not slug or not re.match(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$", slug) or slug.lower() in RESERVED:
+    sys.stderr.write(
+        f"    [WARN] Skipping shell alias registration for unsafe/reserved name {raw_name!r}; use ./aim instead.\n"
+    )
+    print("")
+    sys.exit(0)
+
+def sh_single_quote(val: str) -> str:
+    return "'" + val.replace("'", "'\\''") + "'"
+
+inner_cmd = f"NODE_OPTIONS=--max-old-space-size=8192 {sh_single_quote(venv_py)} {sh_single_quote(cli_py)}"
+alias_line = f"alias {slug}={sh_single_quote(inner_cmd)}"
+clean_proj = proj_root.replace("\r", " ").replace("\n", " ")
+
+os.makedirs(os.path.dirname(os.path.abspath(rc_path)) or ".", exist_ok=True)
+existing = ""
+if os.path.isfile(rc_path):
+    with open(rc_path, "r", encoding="utf-8", errors="replace") as fh:
+        existing = fh.read()
+
+pattern = re.compile(rf"^alias {re.escape(slug)}=.*$", re.MULTILINE)
+if pattern.search(existing):
+    updated = pattern.sub(lambda _: alias_line, existing)
+    msg = f"    [OK] Alias '{slug}' already exists (updated path in {rc_path}).\n"
+else:
+    sep = "" if (not existing or existing.endswith("\n")) else "\n"
+    updated = f"{existing}{sep}\n# A.I.M. CLI - {slug} (project: {clean_proj})\n{alias_line}\n"
+    msg = f"    [SUCCESS] Alias '{slug}' added to {rc_path}\n"
+
 fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(rc_path)) or ".", prefix=".rc_tmp_")
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -58,9 +99,11 @@ except Exception:
     if os.path.exists(tmp_path):
         os.unlink(tmp_path)
     raise
+
+sys.stderr.write(msg)
+print(slug)
 PY
-  echo "    [OK] Alias '${CLI_NAME}' already exists (updated path in $RC_FILE)."
-fi
+)"
 
 WRAPPER="$PROJECT_ROOT/aim"
 if [[ ! -f "$WRAPPER" ]] || grep -q "aim-agy_os" "$WRAPPER" 2>/dev/null; then
@@ -113,5 +156,9 @@ if [[ -f "$PROJECT_ROOT/joshua_os/.aim_core/agy_workspace_trust.py" ]]; then
   echo "    [OK] Registered AGY trusted workspace: $PROJECT_ROOT"
 fi
 
-echo "    [ACTION] Load the alias:  source $RC_FILE"
-echo "    [ACTION] Then run:        ${CLI_NAME} doctor"
+if [[ -n "$CLI_NAME" ]]; then
+  echo "    [ACTION] Load the alias:  source $RC_FILE"
+  echo "    [ACTION] Then run:        ${CLI_NAME} doctor"
+else
+  echo "    [ACTION] Run locally:     ./aim doctor"
+fi
