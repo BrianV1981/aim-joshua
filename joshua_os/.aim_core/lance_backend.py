@@ -435,12 +435,18 @@ def get_cached_vector_backend(path: str | None = None) -> "VectorBackend":
 
 
 def invalidate_vector_backend_cache(path: str | None = None) -> None:
-    """Invalidate cached `VectorBackend` instance(s)."""
+    """Invalidate cached `VectorBackend` instance(s) and release underlying table/db refs."""
     with _BACKEND_CACHE_LOCK:
         if path is None:
+            for inst in list(_BACKEND_CACHE.values()):
+                inst._cached_table = None
+                inst.db = None
             _BACKEND_CACHE.clear()
         else:
-            _BACKEND_CACHE.pop(os.path.normcase(os.path.abspath(path)), None)
+            popped = _BACKEND_CACHE.pop(os.path.normcase(os.path.abspath(path)), None)
+            if popped is not None:
+                popped._cached_table = None
+                popped.db = None
 
 
 def _cleanup_lance_caches_at_exit() -> None:

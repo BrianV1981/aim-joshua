@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,29 @@ def _capture_internal_stdout(suppress: bool):
     sink = io.StringIO()
     with redirect_stdout(sink):
         yield
+
+
+def _rmtree_windows_safe(target: Path) -> None:
+    """Remove a temp git/LanceDB workspace across POSIX and Windows (clearing read-only .git bits)."""
+    def _clear_ro(func, fpath, _exc):
+        try:
+            os.chmod(fpath, stat.S_IWRITE | stat.S_IREAD)
+            func(fpath)
+        except OSError:
+            pass
+
+    for attempt in range(4):
+        if not target.exists():
+            return
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(target, onexc=_clear_ro)
+        else:
+            shutil.rmtree(target, onerror=_clear_ro)
+        if not target.exists():
+            return
+        gc.collect()
+        time.sleep(0.05 * (attempt + 1))
+    shutil.rmtree(target, ignore_errors=True)
 
 
 @contextmanager
@@ -424,7 +448,7 @@ def run_demo(
         invalidate_vector_backend_cache(str(demo_lance_dir))
         gc.collect()
         if not keep_workspace and demo_root.exists():
-            shutil.rmtree(demo_root, ignore_errors=True)
+            _rmtree_windows_safe(demo_root)
 
     return summary
 

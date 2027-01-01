@@ -55,3 +55,5 @@ joshua_os/memory-wiki/_raw_logs/
 joshua_os/memory-wiki/daemon.log
 **/.lance.lock
 continuity/
+benchmarks/locomo/.cache/
+benchmarks/**/.bench_work/

@@ -179,6 +179,9 @@ J.O.S.H.U.A. separates its cross-platform **Universal Core** from optional **POS
 ## 📖 Documentation & Contributing
 
 - **[Engine Architecture Manuals (`joshua_os/joshua_os_docs/`)](./joshua_os/joshua_os_docs/README.md)**: Canonical specifications for Hybrid RAG, GitOps worktrees, Blackbox Vault at-rest encryption, DataJack Parquet cartridges, and Handoff protocols.
+- **[Reproducible Retrieval Benchmarks (`benchmarks/`)](./benchmarks/locomo/README.md)**:
+  - **[LoCoMo Long-Term Memory (`#168`)](./benchmarks/locomo/README.md)** (`make bench-locomo`, 10 conversations / 1,981 evidence-labeled questions): **96.92% Recall@10** (`0.8159` MRR@10 @ `12.4 ms` median) in zero-network Tantivy BM25 mode and **94.85% Recall@10** (`97.16%` Multi-Hop Recall@10 @ `37.8 ms` median) in 768-dim Hybrid RRF mode; also documents the Conversation-0 Track B agent QA evaluation (`89.4%` raw / `96.0%` adjusted).
+  - **[50-Query Code Retrieval vs `grep` & Serena (`#169`)](./benchmarks/code_retrieval/README.md)** (`make bench-code`, 55 Python modules / 600 chunks): **`aim search` 100.0% Recall@10** (`0.8833` lexical / `0.8600` hybrid MRR@10) vs **`grep` 98.0% Recall@10** (`0.7735` MRR@10) and **`Serena` AST Symbol Graph 92.0% Recall@10** (`0.6377` overall MRR@10; `0.9500` MRR@10 on exact-symbol lookups).
 - **[Contributing Guide (`CONTRIBUTING.md`)](./CONTRIBUTING.md)**: Setup (`install-core.sh` / `install-core.ps1`), worktree workflow, and `pytest` verification gates.
 
 ---

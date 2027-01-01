@@ -1,0 +1,267 @@
+{
+  "benchmark": "J.O.S.H.U.A. 50-Query Code Retrieval Benchmark (#169)",
+  "engine": "aim-joshua v1.9.1",
+  "embed_model": "local:nomic-embed-text",
+  "serena_driver": "python_ast_lsp_symbol_graph (offline deterministic AST)",
+  "corpus_files": 55,
+  "indexed_chunks": 600,
+  "query_count": 50,
+  "index_seconds": 21.25,
+  "systems": {
+    "aim_search_hybrid": {
+      "queries": 50,
+      "recall_at_1": 0.76,
+      "recall_at_5": 0.98,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.86,
+      "hits_at_10": 50,
+      "median_latency_ms": 64.74,
+      "by_category": {
+        "conceptual": {
+          "queries": 10,
+          "recall_at_1": 0.8,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.8833
+        },
+        "edge_cases": {
+          "queries": 10,
+          "recall_at_1": 0.6,
+          "recall_at_5": 0.9,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.75
+        },
+        "exact_symbol": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.8167
+        },
+        "security_failure_modes": {
+          "queries": 10,
+          "recall_at_1": 0.9,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.95
+        },
+        "workflow_mechanics": {
+          "queries": 10,
+          "recall_at_1": 0.8,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.9
+        }
+      },
+      "misses_at_10": []
+    },
+    "aim_search_lexical": {
+      "queries": 50,
+      "recall_at_1": 0.8,
+      "recall_at_5": 0.98,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.8833,
+      "hits_at_10": 50,
+      "median_latency_ms": 21.43,
+      "by_category": {
+        "conceptual": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.85
+        },
+        "edge_cases": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 0.9,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.7917
+        },
+        "exact_symbol": {
+          "queries": 10,
+          "recall_at_1": 0.6,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.775
+        },
+        "security_failure_modes": {
+          "queries": 10,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 1.0
+        },
+        "workflow_mechanics": {
+          "queries": 10,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 1.0
+        }
+      },
+      "misses_at_10": []
+    },
+    "grep_baseline": {
+      "queries": 50,
+      "recall_at_1": 0.64,
+      "recall_at_5": 0.96,
+      "recall_at_10": 0.98,
+      "mrr_at_10": 0.7735,
+      "hits_at_10": 49,
+      "median_latency_ms": 5.78,
+      "by_category": {
+        "conceptual": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 0.9,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.8143
+        },
+        "edge_cases": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 0.9,
+          "recall_at_10": 0.9,
+          "mrr_at_10": 0.77
+        },
+        "exact_symbol": {
+          "queries": 10,
+          "recall_at_1": 0.5,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.6667
+        },
+        "security_failure_modes": {
+          "queries": 10,
+          "recall_at_1": 0.7,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.8333
+        },
+        "workflow_mechanics": {
+          "queries": 10,
+          "recall_at_1": 0.6,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.7833
+        }
+      },
+      "misses_at_10": [
+        {
+          "id": "Q50",
+          "category": "edge_cases",
+          "query": "generate deterministic human-readable session title and slug from extracted conversation turns",
+          "expected_files": [
+            "joshua_os/.aim_core/session_naming.py"
+          ],
+          "top_3_returned": [
+            "joshua_os/.aim_core/aim_cli.py",
+            "joshua_os/.aim_core/blackbox_vault.py",
+            "joshua_os/.aim_core/extract_signal.py"
+          ]
+        }
+      ]
+    },
+    "serena_ast_symbol": {
+      "queries": 50,
+      "recall_at_1": 0.52,
+      "recall_at_5": 0.84,
+      "recall_at_10": 0.92,
+      "mrr_at_10": 0.6377,
+      "hits_at_10": 46,
+      "median_latency_ms": 0.07,
+      "by_category": {
+        "conceptual": {
+          "queries": 10,
+          "recall_at_1": 0.3,
+          "recall_at_5": 0.7,
+          "recall_at_10": 0.8,
+          "mrr_at_10": 0.4893
+        },
+        "edge_cases": {
+          "queries": 10,
+          "recall_at_1": 0.3,
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.9,
+          "mrr_at_10": 0.4244
+        },
+        "exact_symbol": {
+          "queries": 10,
+          "recall_at_1": 0.9,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.95
+        },
+        "security_failure_modes": {
+          "queries": 10,
+          "recall_at_1": 0.6,
+          "recall_at_5": 0.8,
+          "recall_at_10": 0.9,
+          "mrr_at_10": 0.67
+        },
+        "workflow_mechanics": {
+          "queries": 10,
+          "recall_at_1": 0.5,
+          "recall_at_5": 0.9,
+          "recall_at_10": 1.0,
+          "mrr_at_10": 0.655
+        }
+      },
+      "misses_at_10": [
+        {
+          "id": "Q06",
+          "category": "conceptual",
+          "query": "compile markdown and source code directory into a portable 768-dimensional Parquet cartridge",
+          "expected_files": [
+            "joshua_os/.aim_core/plugins/datajack/aim_bake.py"
+          ],
+          "top_3_returned": [
+            "joshua_os/.aim_core/aim_engine.py",
+            "joshua_os/.aim_core/retriever.py",
+            "joshua_os/handoff/adapters/agy.py"
+          ]
+        },
+        {
+          "id": "Q09",
+          "category": "conceptual",
+          "query": "privacy-safe retrieval telemetry hashing query text with SHA-256 and rotating JSONL logs at 5 MB",
+          "expected_files": [
+            "joshua_os/.aim_core/mcp_telemetry.py"
+          ],
+          "top_3_returned": [
+            "joshua_os/.aim_core/retriever.py",
+            "joshua_os/.aim_core/aim_cli.py",
+            "joshua_os/.aim_core/cli_memory.py"
+          ]
+        },
+        {
+          "id": "Q11",
+          "category": "security_failure_modes",
+          "query": "reject zip slip path traversal and symlink entries before extracting downloaded release archives",
+          "expected_files": [
+            "joshua_os/.aim_core/aim_cli.py"
+          ],
+          "top_3_returned": [
+            "joshua_os/.aim_core/recall_hook.py",
+            "joshua_os/.aim_core/blackbox_vault.py",
+            "joshua_os/.aim_core/mcp_lancedb.py"
+          ]
+        },
+        {
+          "id": "Q42",
+          "category": "edge_cases",
+          "query": "drain full stdin payload larger than 64KB before forwarding hook input to child Python script",
+          "expected_files": [
+            "joshua_os/.aim_core/aim_router.py"
+          ],
+          "top_3_returned": [
+            "joshua_os/.aim_core/register_mcp.py",
+            "joshua_os/.aim_core/aim_cli.py",
+            "joshua_os/.aim_core/recall_hook.py"
+          ]
+        }
+      ]
+    }
+  }
+}

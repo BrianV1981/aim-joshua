@@ -1,0 +1,302 @@
+[
+  {
+    "id": "Q01",
+    "category": "conceptual",
+    "query": "prevent cross-project memory bleed and fail closed when active workspace has no local database",
+    "expected_files": ["joshua_os/.aim_core/mcp_lancedb.py"]
+  },
+  {
+    "id": "Q02",
+    "category": "conceptual",
+    "query": "abort indexing before deleting existing vector chunks when embedding provider goes offline mid-run",
+    "expected_files": ["joshua_os/.aim_core/bootstrap_brain.py"]
+  },
+  {
+    "id": "Q03",
+    "category": "conceptual",
+    "query": "atomic staged directory swap and rollback snapshot for the shared MCP engine",
+    "expected_files": ["joshua_os/.aim_core/aim_engine.py"]
+  },
+  {
+    "id": "Q04",
+    "category": "conceptual",
+    "query": "stitch contiguous neighboring document chunks around top search hits without loading 768-dim vectors",
+    "expected_files": ["joshua_os/.aim_core/retriever.py"]
+  },
+  {
+    "id": "Q05",
+    "category": "conceptual",
+    "query": "incremental delete and append upsert reusing stable fragment IDs without hot-path compaction",
+    "expected_files": ["joshua_os/.aim_core/lance_backend.py"]
+  },
+  {
+    "id": "Q06",
+    "category": "conceptual",
+    "query": "compile markdown and source code directory into a portable 768-dimensional Parquet cartridge",
+    "expected_files": ["joshua_os/.aim_core/plugins/datajack/aim_bake.py"]
+  },
+  {
+    "id": "Q07",
+    "category": "conceptual",
+    "query": "mount and unmount portable Parquet knowledge cartridges with exact filename validation",
+    "expected_files": ["joshua_os/.aim_core/plugins/datajack/aim_exchange.py"]
+  },
+  {
+    "id": "Q08",
+    "category": "conceptual",
+    "query": "strip noisy raw tool payloads from session transcripts into a clean human-readable skeleton",
+    "expected_files": ["joshua_os/.aim_core/extract_signal.py"]
+  },
+  {
+    "id": "Q09",
+    "category": "conceptual",
+    "query": "privacy-safe retrieval telemetry hashing query text with SHA-256 and rotating JSONL logs at 5 MB",
+    "expected_files": ["joshua_os/.aim_core/mcp_telemetry.py"]
+  },
+  {
+    "id": "Q10",
+    "category": "conceptual",
+    "query": "cross-platform pure-Python project installer supporting clean, co-agent persona, and contributor modes",
+    "expected_files": ["joshua_os/.aim_core/bootstrap_install.py"]
+  },
+  {
+    "id": "Q11",
+    "category": "security_failure_modes",
+    "query": "reject zip slip path traversal and symlink entries before extracting downloaded release archives",
+    "expected_files": ["joshua_os/.aim_core/aim_cli.py"]
+  },
+  {
+    "id": "Q12",
+    "category": "security_failure_modes",
+    "query": "verify downloaded GitHub release zip digest against published SHA256SUMS manifest fail-closed",
+    "expected_files": ["joshua_os/.aim_core/aim_cli.py"]
+  },
+  {
+    "id": "Q13",
+    "category": "security_failure_modes",
+    "query": "redact API keys bearer tokens and PEM private keys before indexing transcripts into SQLite FTS5",
+    "expected_files": ["joshua_os/.aim_core/blackbox_vault.py"]
+  },
+  {
+    "id": "Q14",
+    "category": "security_failure_modes",
+    "query": "enforce user-only 0600 POSIX permissions and Windows icacls NTFS inheritance removal on vault keys",
+    "expected_files": ["joshua_os/.aim_core/blackbox_vault.py"]
+  },
+  {
+    "id": "Q15",
+    "category": "security_failure_modes",
+    "query": "refuse to overwrite a larger encrypted session archive with a truncated transcript unless forced",
+    "expected_files": ["joshua_os/.aim_core/blackbox_vault.py"]
+  },
+  {
+    "id": "Q16",
+    "category": "security_failure_modes",
+    "query": "reject 0.0.0.0 and LAN network interfaces so the HTTP MCP daemon binds strictly to loopback",
+    "expected_files": ["joshua_os/.aim_core/mcp_lancedb.py"]
+  },
+  {
+    "id": "Q17",
+    "category": "security_failure_modes",
+    "query": "quote single quotes in DataFusion SQL filter predicates to block SQL injection on session filters",
+    "expected_files": ["joshua_os/.aim_core/lance_backend.py"]
+  },
+  {
+    "id": "Q18",
+    "category": "security_failure_modes",
+    "query": "enforce default subprocess timeouts for git gh and pip commands to prevent hung agent sessions",
+    "expected_files": ["joshua_os/.aim_core/process_utils.py"]
+  },
+  {
+    "id": "Q19",
+    "category": "security_failure_modes",
+    "query": "rotating structured debug logger for swallowed exceptions with Windows file rollover protection",
+    "expected_files": ["joshua_os/.aim_core/aim_logging.py"]
+  },
+  {
+    "id": "Q20",
+    "category": "security_failure_modes",
+    "query": "block installation directly inside user HOME directory POSIX root or Windows drive roots",
+    "expected_files": ["joshua_os/.aim_core/bootstrap_install.py"]
+  },
+  {
+    "id": "Q21",
+    "category": "exact_symbol",
+    "query": "EntityIntersectionReranker",
+    "expected_files": ["joshua_os/.aim_core/lance_backend.py"]
+  },
+  {
+    "id": "Q22",
+    "category": "exact_symbol",
+    "query": "validate_loopback_host",
+    "expected_files": ["joshua_os/.aim_core/mcp_lancedb.py"]
+  },
+  {
+    "id": "Q23",
+    "category": "exact_symbol",
+    "query": "expand_sandwich_context",
+    "expected_files": ["joshua_os/.aim_core/retriever.py"]
+  },
+  {
+    "id": "Q24",
+    "category": "exact_symbol",
+    "query": "repair_venv_shebangs",
+    "expected_files": ["joshua_os/.aim_core/bootstrap_install.py"]
+  },
+  {
+    "id": "Q25",
+    "category": "exact_symbol",
+    "query": "sanitize_fts5_query",
+    "expected_files": ["joshua_os/.aim_core/blackbox_vault.py"]
+  },
+  {
+    "id": "Q26",
+    "category": "exact_symbol",
+    "query": "inspect_lance_bloat",
+    "expected_files": ["joshua_os/.aim_core/lance_backend.py"]
+  },
+  {
+    "id": "Q27",
+    "category": "exact_symbol",
+    "query": "load_models_config_for_db",
+    "expected_files": ["joshua_os/.aim_core/config_utils.py"]
+  },
+  {
+    "id": "Q28",
+    "category": "exact_symbol",
+    "query": "ensure_consumer_gitignore",
+    "expected_files": ["joshua_os/.aim_core/aim_cli.py"]
+  },
+  {
+    "id": "Q29",
+    "category": "exact_symbol",
+    "query": "probe_embedding_provider",
+    "expected_files": ["joshua_os/.aim_core/aim_doctor.py"]
+  },
+  {
+    "id": "Q30",
+    "category": "exact_symbol",
+    "query": "ensure_workspace_trusted",
+    "expected_files": ["joshua_os/.aim_core/agy_workspace_trust.py"]
+  },
+  {
+    "id": "Q31",
+    "category": "workflow_mechanics",
+    "query": "push backup archive branch ref before merging worktree without switching main branch checkout",
+    "expected_files": ["joshua_os/.aim_core/aim_cli.py"]
+  },
+  {
+    "id": "Q32",
+    "category": "workflow_mechanics",
+    "query": "merge MCP server registration across Claude Codex OpenCode and TOML without clobbering user env or JSONC",
+    "expected_files": ["joshua_os/.aim_core/register_mcp.py"]
+  },
+  {
+    "id": "Q33",
+    "category": "workflow_mechanics",
+    "query": "prevent GitHub Projects multi-repo issue number collisions by matching exact owner and repo segments",
+    "expected_files": ["joshua_os/.aim_core/aim_projects.py"]
+  },
+  {
+    "id": "Q34",
+    "category": "workflow_mechanics",
+    "query": "fast lexical-first UserPromptSubmit recall hook emitting zero bytes on trivial prompts or slash commands",
+    "expected_files": ["joshua_os/.aim_core/recall_hook.py"]
+  },
+  {
+    "id": "Q35",
+    "category": "workflow_mechanics",
+    "query": "self-contained 60-second showcase scaffolding temp git worktree Fernet blackbox and LanceDB recall",
+    "expected_files": ["joshua_os/.aim_core/aim_demo.py"]
+  },
+  {
+    "id": "Q36",
+    "category": "workflow_mechanics",
+    "query": "interactive terminal configuration menu using Rich and Questionary without os.system shell clears",
+    "expected_files": ["joshua_os/.aim_core/aim_config.py"]
+  },
+  {
+    "id": "Q37",
+    "category": "workflow_mechanics",
+    "query": "system health check verifying LanceDB chunk counts session history SQLite integrity and Memory Wiki age",
+    "expected_files": ["joshua_os/.aim_core/heartbeat.py"]
+  },
+  {
+    "id": "Q38",
+    "category": "workflow_mechanics",
+    "query": "sequentially merge multiple open remote fix/issue branches and exit non-zero on merge conflicts",
+    "expected_files": ["joshua_os/.aim_core/aim_batch_merge.py"]
+  },
+  {
+    "id": "Q39",
+    "category": "workflow_mechanics",
+    "query": "fan out parallel LLM file analysis workers using ThreadPoolExecutor",
+    "expected_files": ["joshua_os/.aim_core/aim_delegate.py"]
+  },
+  {
+    "id": "Q40",
+    "category": "workflow_mechanics",
+    "query": "host-safe project uninstallation removing joshua_os and launchers while preserving host repo files",
+    "expected_files": ["joshua_os/.aim_core/cli_memory.py"]
+  },
+  {
+    "id": "Q41",
+    "category": "edge_cases",
+    "query": "prune per-session tool counter state to 128 LRU entries for periodic AfterTool cognitive reminder",
+    "expected_files": ["joshua_os/hooks/cognitive_mantra.py"]
+  },
+  {
+    "id": "Q42",
+    "category": "edge_cases",
+    "query": "drain full stdin payload larger than 64KB before forwarding hook input to child Python script",
+    "expected_files": ["joshua_os/.aim_core/aim_router.py"]
+  },
+  {
+    "id": "Q43",
+    "category": "edge_cases",
+    "query": "map agy- model identifiers to gemini- REST endpoints and pass API key in x-goog-api-key header",
+    "expected_files": ["joshua_os/.aim_core/reasoning_utils.py"]
+  },
+  {
+    "id": "Q44",
+    "category": "edge_cases",
+    "query": "scope Antigravity session discovery strictly to active workspace URI in conversation_summaries.db",
+    "expected_files": ["joshua_os/handoff/adapters/agy.py"]
+  },
+  {
+    "id": "Q45",
+    "category": "edge_cases",
+    "query": "Windows non-blocking msvcrt LK_NBLCK advisory file lock loop with 60 second exponential backoff",
+    "expected_files": ["joshua_os/.aim_core/lance_backend.py"]
+  },
+  {
+    "id": "Q46",
+    "category": "edge_cases",
+    "query": "lazy PEP 562 module __getattr__ import for google genai SDK to avoid 2-second CLI cold start",
+    "expected_files": ["joshua_os/.aim_core/plugins/datajack/forensic_utils.py"]
+  },
+  {
+    "id": "Q47",
+    "category": "edge_cases",
+    "query": "open SQLite session history database in immutable read-only RFC 8089 file URI mode",
+    "expected_files": ["joshua_os/.aim_core/blackbox_vault.py", "joshua_os/.aim_core/retriever.py"]
+  },
+  {
+    "id": "Q48",
+    "category": "edge_cases",
+    "query": "preserve backslashes in Windows paths when updating TOML mcp_servers sections with regex replacement",
+    "expected_files": ["joshua_os/.aim_core/register_mcp.py"]
+  },
+  {
+    "id": "Q49",
+    "category": "edge_cases",
+    "query": "scope OpenCode SQLite session transcript extraction strictly by WHERE session_id parameter",
+    "expected_files": ["joshua_os/.aim_core/cli_vault.py"]
+  },
+  {
+    "id": "Q50",
+    "category": "edge_cases",
+    "query": "generate deterministic human-readable session title and slug from extracted conversation turns",
+    "expected_files": ["joshua_os/.aim_core/session_naming.py"]
+  }
+]

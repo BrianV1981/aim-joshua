@@ -1,0 +1,132 @@
+{
+  "benchmark": "LoCoMo (ACL 2024, snap-research/locomo)",
+  "engine": "aim-joshua v1.9.1",
+  "embed_model": "local:nomic-embed-text",
+  "dataset_sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+  "conversations": 10,
+  "total_fragments": 299,
+  "max_chars_per_chunk": 6000,
+  "ingest_seconds": 25.45,
+  "runs": {
+    "hybrid_vector_bm25_rrf": {
+      "mode": "hybrid_vector_bm25_rrf",
+      "evaluated_questions": 1981,
+      "skipped_missing_valid_evidence": 5,
+      "recall_at_1": 0.5336,
+      "recall_at_5": 0.8602,
+      "recall_at_10": 0.9485,
+      "full_evidence_recall_at_5": 0.7673,
+      "full_evidence_recall_at_10": 0.8788,
+      "mrr_at_10": 0.6744,
+      "hits_at_10": 1879,
+      "full_hits_at_10": 1741,
+      "latency_ms": {
+        "median": 37.83,
+        "p95": 48.62,
+        "mean": 39.09
+      },
+      "by_category": {
+        "adversarial": {
+          "questions": 446,
+          "recall_at_1": 0.5583,
+          "recall_at_5": 0.8857,
+          "recall_at_10": 0.9552,
+          "full_evidence_recall_at_10": 0.9552,
+          "mrr_at_10": 0.6987
+        },
+        "multi_hop": {
+          "questions": 282,
+          "recall_at_1": 0.5355,
+          "recall_at_5": 0.8723,
+          "recall_at_10": 0.9716,
+          "full_evidence_recall_at_10": 0.578,
+          "mrr_at_10": 0.6869
+        },
+        "open_domain": {
+          "questions": 92,
+          "recall_at_1": 0.3696,
+          "recall_at_5": 0.7174,
+          "recall_at_10": 0.8478,
+          "full_evidence_recall_at_10": 0.6196,
+          "mrr_at_10": 0.5127
+        },
+        "single_hop": {
+          "questions": 841,
+          "recall_at_1": 0.541,
+          "recall_at_5": 0.868,
+          "recall_at_10": 0.9524,
+          "full_evidence_recall_at_10": 0.9524,
+          "mrr_at_10": 0.6787
+        },
+        "temporal": {
+          "questions": 320,
+          "recall_at_1": 0.525,
+          "recall_at_5": 0.8344,
+          "recall_at_10": 0.9375,
+          "full_evidence_recall_at_10": 0.9187,
+          "mrr_at_10": 0.6649
+        }
+      }
+    },
+    "lexical_bm25": {
+      "mode": "lexical_bm25",
+      "evaluated_questions": 1981,
+      "skipped_missing_valid_evidence": 5,
+      "recall_at_1": 0.7279,
+      "recall_at_5": 0.9313,
+      "recall_at_10": 0.9692,
+      "full_evidence_recall_at_5": 0.842,
+      "full_evidence_recall_at_10": 0.9046,
+      "mrr_at_10": 0.8159,
+      "hits_at_10": 1920,
+      "full_hits_at_10": 1792,
+      "latency_ms": {
+        "median": 12.35,
+        "p95": 13.29,
+        "mean": 12.39
+      },
+      "by_category": {
+        "adversarial": {
+          "questions": 446,
+          "recall_at_1": 0.7937,
+          "recall_at_5": 0.9664,
+          "recall_at_10": 0.9888,
+          "full_evidence_recall_at_10": 0.9888,
+          "mrr_at_10": 0.8684
+        },
+        "multi_hop": {
+          "questions": 282,
+          "recall_at_1": 0.5567,
+          "recall_at_5": 0.8652,
+          "recall_at_10": 0.9504,
+          "full_evidence_recall_at_10": 0.5887,
+          "mrr_at_10": 0.6887
+        },
+        "open_domain": {
+          "questions": 92,
+          "recall_at_1": 0.3587,
+          "recall_at_5": 0.7391,
+          "recall_at_10": 0.8043,
+          "full_evidence_recall_at_10": 0.5761,
+          "mrr_at_10": 0.518
+        },
+        "single_hop": {
+          "questions": 841,
+          "recall_at_1": 0.805,
+          "recall_at_5": 0.9631,
+          "recall_at_10": 0.9881,
+          "full_evidence_recall_at_10": 0.9881,
+          "mrr_at_10": 0.8738
+        },
+        "temporal": {
+          "questions": 320,
+          "recall_at_1": 0.6906,
+          "recall_at_5": 0.9125,
+          "recall_at_10": 0.9563,
+          "full_evidence_recall_at_10": 0.9406,
+          "mrr_at_10": 0.7884
+        }
+      }
+    }
+  }
+}
