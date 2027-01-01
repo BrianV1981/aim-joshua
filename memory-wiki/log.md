@@ -1,3 +1,10 @@
+## [2027-01-01] ingest | `aim-auditor` Pass 18 Delta Certification `A+` Maintained (`44/44` `JOSH-*` Closed) — Consumer `v1.10.0` Rollout Cleared
+
+- **Pass 18 Delta Certified `A+` (`thr_d4c0c594d4f1`, `20270101T222513901214Z_e228cc07` ACKed):**
+  - `aim-auditor` certified `v1.9.0` -> `v1.10.0` (`b83bb738`, tag `v1.10.0` @ `528808a5`) at **Grade `A+` (`0` open findings across all `44/44` `JOSH-*` items)** and cleared downstream consumer `./aim update --ref v1.10.0` fleet rollout.
+  - Empirical audit proofs verified: `$HOME`-isolated smoke (`216 passed, 1 skipped`, `-W error::DeprecationWarning`, `ruff` `rc=0`, `0` host MCP mutations); 4-leg matrix CI `53206200040` + `gitleaks` `53206199827` + OIDC PyPI `Release` `53205298424` green; live GitHub Release `v1.10.0` `SHA256SUMS.txt` (`3/3` OK) bit-identical to PyPI `aim-joshua==1.10.0` (`49`-entry `pandas`-free `pyarrow` wheel bundling `Apache-2.0` `LICENSE`, `NOTICE`, and `templates/{default_AGENTS,BOOTSTRAP}.md`); hermetic `/tmp` `v1.2.1 -> v1.10.0` `./aim update --ref v1.10.0` consumer upgrade E2E (`11/11` `./aim doctor` `[OK]`); `stats`, `hooks status`, piped `recall-hook`, `demo --offline --json`, LoCoMo & 50-query code benchmarks (`1.00` Recall@10), `0` public-repo leaks, and live FastMCP `streamable-http` loopback/CSRF/DNS-rebinding guards (`0.0.0.0` `rc=2`, `text/plain` `400`, `Host: evil.rebind` `421`, `Origin: https://evil.example` `403`).
+- Updated `pages/audit-protocol.md`, `pages/operations.md`, and `HANDOFF.md`.
+
 ## [2027-01-01] ingest | `aim-joshua==1.10.0` Published Live to PyPI & GitHub Releases (`#164`, `#166`, `#145`, `#147` CLOSED), Shared Engine Synced to `v1.10.0`, & Pass 18 Audit Dispatched
 
 - **4-Leg Matrix CI Verified & `#164`, `#166`, `#145`, `#147` Closed (`528808a5`):**
