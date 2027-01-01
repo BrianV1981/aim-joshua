@@ -15,8 +15,8 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
   * *Usage:* GitHub Projects Kanban workflow (`board`, `in-progress <id>`, `done <id>`, `blocked <id>`, `doctor`).
 
 ## 2. Hybrid RAG Memory & Knowledge Retrieval
-* **`aim search "<Query>" [--top-k N] [--full] [--session ID] [--json]`**
-  * *Usage:* Executes Two-Tier Hybrid Search (LanceDB vectors + Tantivy BM25 FTS + RRF reranking) across `joshua_os/memory_lance` and mounted `.parquet` cartridges.
+* **`aim search "<Query>" [--top-k N] [--full] [--session ID] [--no-sessions] [--json]`**
+  * *Usage:* Executes Unified Two-Tier Hybrid Search across `joshua_os/memory_lance` (LanceDB vectors + Tantivy BM25 FTS + RRF reranking), mounted `.parquet` cartridges, and sealed session Flight Records in `joshua_os/archive/history.db` (`--no-sessions` restricts search to LanceDB/cartridges only, #186).
 * **`aim map`**
   * *Usage:* Prints the Knowledge Map of indexed sources and mounted cartridges.
 * **`aim index [--dir <path>] [--allow-lexical-only] [--reembed]`**

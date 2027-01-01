@@ -379,30 +379,40 @@ def expand_sandwich_context(results, db_path=None, *, max_results: int | None = 
     return expanded_results
 
 
-def perform_search_internal(query, top_k=10, session_filter=None, db_path=None):
-    from lance_backend import get_cached_vector_backend
+def perform_search_internal(
+    query,
+    top_k=10,
+    session_filter=None,
+    db_path=None,
+    *,
+    include_sessions=True,
+    lexical_only=False,
+):
+    from lance_backend import generate_tantivy_query, get_cached_vector_backend
 
-    models_cfg = _resolve_query_models_config(db_path=db_path)
-    try:
-        if models_cfg is not None:
-            try:
-                query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY", models_config=models_cfg)
-            except TypeError:
+    query_vec = None
+    if not lexical_only:
+        models_cfg = _resolve_query_models_config(db_path=db_path)
+        try:
+            if models_cfg is not None:
+                try:
+                    query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY", models_config=models_cfg)
+                except TypeError:
+                    query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
+            else:
                 query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
-        else:
-            query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
-    except Exception:
-        query_vec = None
+        except Exception:
+            query_vec = None
 
-    if not query_vec:
-        print(
-            "[NOTICE] Semantic Engine Offline: Falling back to exact-keyword (Lexical) search.",
-            file=sys.stderr,
-        )
-        print(
-            "         Run './aim config' to configure local embeddings for deep semantic recall.",
-            file=sys.stderr,
-        )
+        if not query_vec:
+            print(
+                "[NOTICE] Semantic Engine Offline: Falling back to exact-keyword (Lexical) search.",
+                file=sys.stderr,
+            )
+            print(
+                "         Run './aim config' to configure local embeddings for deep semantic recall.",
+                file=sys.stderr,
+            )
 
     try:
         backend = get_cached_vector_backend(db_path)
@@ -412,13 +422,300 @@ def perform_search_internal(query, top_k=10, session_filter=None, db_path=None):
         print(f"\n[!] LanceDB Search Error: {e}", file=sys.stderr)
         results = []
 
+    fts_query, proper_nouns = generate_tantivy_query(query)
+    results = _normalize_lance_results(
+        results,
+        query_vec=query_vec,
+        has_fts_query=bool(fts_query),
+    )
     results = expand_sandwich_context(results, db_path=db_path, max_results=top_k)
-    results.sort(key=lambda x: x.get("score", 0), reverse=True)
+
+    if include_sessions:
+        session_hits = _search_session_history(
+            query,
+            top_k=top_k,
+            session_filter=session_filter,
+            db_path=db_path,
+            proper_nouns=proper_nouns,
+        )
+        if session_hits:
+            seen_hashes = {get_fragment_hash(r) for r in results}
+            for sh in session_hits:
+                fh = get_fragment_hash(sh)
+                if fh not in seen_hashes:
+                    seen_hashes.add(fh)
+                    results.append(sh)
+
+    results.sort(key=lambda x: float(x.get("score", 0.0) or 0.0), reverse=True)
     return results[:top_k]
 
 
-def perform_search(query, top_k=10, show_context=False, db_path=None):
-    return perform_search_internal(query, top_k=top_k, db_path=db_path)
+_FTS5_CONVERSATIONAL_STOPWORDS = frozenset(
+    {
+        "a", "about", "an", "and", "any", "are", "as", "at", "be", "been", "being",
+        "by", "can", "could", "did", "do", "does", "doing", "for", "from", "had",
+        "happen", "happened", "has", "have", "having", "how", "i", "if", "in", "into",
+        "is", "it", "its", "me", "my", "of", "on", "or", "our", "should", "so", "tell",
+        "that", "the", "their", "them", "then", "there", "these", "they", "this",
+        "those", "to", "us", "was", "we", "were", "what", "when", "where", "which",
+        "while", "who", "whom", "why", "will", "with", "would", "you", "your",
+    }
+)
+
+
+def _normalize_lance_results(
+    results: list[dict],
+    *,
+    query_vec,
+    has_fts_query: bool,
+) -> list[dict]:
+    """Calibrate LanceDB scores onto `[0.0, 1.0]` while preserving relative rank order (#186)."""
+    if not results:
+        return []
+    raw_scores = [float(r.get("score", 0.0) or 0.0) for r in results]
+    max_raw = max(raw_scores, default=0.0)
+    is_hybrid_rrf = query_vec is not None and has_fts_query and max_raw <= 0.08
+
+    normalized: list[dict] = []
+    for item in results:
+        row = dict(item)
+        raw = max(0.0, float(row.get("score", 0.0) or 0.0))
+        if raw <= 0.0:
+            cal = 0.0
+        elif is_hybrid_rrf:
+            cal = min(0.98, 1.22 * raw / (raw + 0.013))
+        elif query_vec is None:
+            cal = min(0.98, raw / (raw + 2.2))
+        else:
+            cal = raw if raw <= 1.0 else min(0.98, raw / (raw + 0.35))
+        row["score"] = round(cal, 4)
+        src_name = str(row.get("filename") or "")
+        if not src_name or src_name == "live_session":
+            row["filename"] = "[Wiki/Docs]"
+            row["source_type"] = "wiki_docs"
+        elif src_name.endswith(".parquet"):
+            row["source_type"] = "cartridge"
+        else:
+            row["source_type"] = "wiki_docs"
+        normalized.append(row)
+    return normalized
+
+
+def _resolve_history_db_path(db_path: str | None = None) -> str | None:
+    """Resolve `<project_os_dir>/archive/history.db` strictly from `db_path` without touching globals (#186)."""
+    active_root = get_active_aim_root(db_path=db_path)
+    if not active_root:
+        return None
+    if db_path is not None:
+        norm_db = os.path.normpath(os.path.abspath(db_path))
+        if os.path.basename(norm_db) != "memory_lance" and not os.path.isdir(
+            os.path.join(active_root, ".aim_core")
+        ):
+            return None
+    cand = os.path.join(active_root, "archive", "history.db")
+    return cand if os.path.isfile(cand) else None
+
+
+def _build_fts5_broad_or_query(raw_query: str) -> str:
+    """Build a recall-friendly OR query across substantive tokens for natural-language questions (#186)."""
+    import re
+
+    text = (raw_query or "").strip()
+    if not text:
+        return ""
+    tokens = text.split()
+    # Respect explicit boolean operators or balanced multi-word quoted phrases
+    if any(t in ("AND", "NOT") for t in tokens) or text.count('"') >= 2:
+        return ""
+    kept: list[str] = []
+    for tok in tokens:
+        cleaned = tok.strip("\"'?!.,:;()[]{}")
+        if not re.search(r"\w", cleaned):
+            continue
+        if cleaned.lower() in _FTS5_CONVERSATIONAL_STOPWORDS:
+            continue
+        kept.append('"' + cleaned.replace('"', '""') + '"')
+    if len(kept) < 1:
+        return ""
+    return " OR ".join(dict.fromkeys(kept))
+
+
+def _search_session_history(
+    query: str,
+    *,
+    top_k: int = 10,
+    session_filter: str | None = None,
+    db_path: str | None = None,
+    proper_nouns: list[str] | None = None,
+) -> list[dict]:
+    """Query `<project_os_dir>/archive/history.db` read-only via sanitized FTS5 and normalize scores (#186)."""
+    import re
+    import sqlite3
+
+    history_db_path = _resolve_history_db_path(db_path=db_path)
+    if not history_db_path:
+        return []
+
+    from blackbox_vault import connect_history_db, redact_secrets, sanitize_fts5_query
+
+    fts_exact = sanitize_fts5_query(query)
+    fts_broad = _build_fts5_broad_or_query(query)
+    if not fts_exact and not fts_broad:
+        return []
+
+    limit = max(int(top_k) * 2, 10)
+    conn = None
+    try:
+        conn = connect_history_db(history_db_path, readonly=True)
+        cur = conn.cursor()
+        has_fts = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_fts'"
+        ).fetchone()
+        if not has_fts:
+            return []
+
+        has_history_tbl = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history'"
+        ).fetchone()
+        has_title_col = False
+        if has_history_tbl:
+            hist_cols = {r[1] for r in cur.execute("PRAGMA table_info(history)").fetchall()}
+            has_title_col = "title" in hist_cols
+
+        where_extra = " AND f.session_id = ?" if session_filter else ""
+        if has_title_col:
+            sql = (
+                "SELECT f.session_id, f.timestamp, "
+                "snippet(history_fts, 2, '', '', ' … ', 48) AS snip, "
+                "bm25(history_fts) AS raw_bm25, "
+                "COALESCE(h.title, '') AS title "
+                "FROM history_fts AS f "
+                "LEFT JOIN history AS h ON h.session_id = f.session_id "
+                f"WHERE history_fts MATCH ?{where_extra} "
+                "ORDER BY raw_bm25 ASC LIMIT ?"
+            )
+        else:
+            sql = (
+                "SELECT f.session_id, f.timestamp, "
+                "snippet(history_fts, 2, '', '', ' … ', 48) AS snip, "
+                "bm25(history_fts) AS raw_bm25, "
+                "'' AS title "
+                "FROM history_fts AS f "
+                f"WHERE history_fts MATCH ?{where_extra} "
+                "ORDER BY raw_bm25 ASC LIMIT ?"
+            )
+
+        def _exec_match(expr: str) -> list[tuple]:
+            if not expr:
+                return []
+            params = (expr, session_filter, limit) if session_filter else (expr, limit)
+            try:
+                return cur.execute(sql, params).fetchall()
+            except sqlite3.OperationalError as op_err:
+                if "fts5: syntax error" in str(op_err).lower():
+                    fallback = " ".join(f'"{w}"' for w in re.findall(r"\w+", query))
+                    if not fallback:
+                        return []
+                    fb_params = (fallback, session_filter, limit) if session_filter else (fallback, limit)
+                    return cur.execute(sql, fb_params).fetchall()
+                raise
+
+        collected: list[tuple[tuple, bool]] = []
+        seen_sids: set[str] = set()
+        if fts_exact:
+            for row in _exec_match(fts_exact):
+                sid_val = str(row[0] or "")
+                if sid_val and sid_val not in seen_sids:
+                    seen_sids.add(sid_val)
+                    collected.append((row, False))
+
+        if len(collected) < top_k and fts_broad and fts_broad != fts_exact:
+            for row in _exec_match(fts_broad):
+                sid_val = str(row[0] or "")
+                if sid_val and sid_val not in seen_sids:
+                    seen_sids.add(sid_val)
+                    collected.append((row, True))
+
+        nouns_low = [pn.lower() for pn in (proper_nouns or []) if pn]
+        hits: list[dict] = []
+        for (sid_raw, ts_raw, snip_raw, bm25_raw, title_raw), is_broad in collected:
+            sid = str(sid_raw or "").strip()
+            if not sid:
+                continue
+            ts = str(ts_raw or "").strip()
+            clean_snip = redact_secrets(str(snip_raw or "")).strip()
+            clean_title = " ".join(redact_secrets(str(title_raw or "")).split())[:72]
+
+            bm25_mag = abs(float(bm25_raw or 0.0))
+            score = (bm25_mag / (bm25_mag + 2.5)) if bm25_mag > 0.0 else 0.25
+            if nouns_low:
+                haystack = f"{clean_title} {clean_snip}".lower()
+                if any(pn in haystack for pn in nouns_low):
+                    score = min(0.98, score * 1.15)
+            if is_broad:
+                score *= 0.85
+            score = round(min(0.98, max(0.01, score)), 4)
+
+            date_str = ts[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", ts) else "unknown-date"
+            short_id = sid[:8]
+            prov = (
+                f"[Session: {date_str} {short_id} — {clean_title}]"
+                if clean_title
+                else f"[Session: {date_str} {short_id}]"
+            )
+            hits.append(
+                {
+                    "id": f"session:{sid}",
+                    "session_id": sid,
+                    "type": "archived_session",
+                    "source_type": "session_history",
+                    "title": clean_title,
+                    "content": clean_snip,
+                    "timestamp": ts,
+                    "metadata": json.dumps(
+                        {"source": "history.db", "session_id": sid, "title": clean_title}
+                    ),
+                    "parent_id": None,
+                    "score": score,
+                    "filename": prov,
+                }
+            )
+        return hits
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("retriever._search_session_history", exc)
+        print(
+            f"[WARNING] Session history DB unreadable ({history_db_path}): {exc}",
+            file=sys.stderr,
+        )
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("retriever._search_session_history.close", exc)
+
+
+def perform_search(
+    query,
+    top_k=10,
+    show_context=False,
+    db_path=None,
+    *,
+    include_sessions=True,
+    lexical_only=False,
+):
+    return perform_search_internal(
+        query,
+        top_k=top_k,
+        db_path=db_path,
+        include_sessions=include_sessions,
+        lexical_only=lexical_only,
+    )
 
 
 def _ensure_utf8_stdio() -> None:
@@ -444,6 +741,11 @@ def main():
     parser.add_argument("--map", action="store_true", help="Print the knowledge map")
     parser.add_argument("--top-k", type=int, default=10, help="Number of results to retrieve")
     parser.add_argument("--json", action="store_true", help="Output raw JSON array")
+    parser.add_argument(
+        "--no-sessions",
+        action="store_true",
+        help="Exclude archived session history.db from unified search results (#186)",
+    )
 
     args = parser.parse_args()
 
@@ -457,7 +759,12 @@ def main():
         sys.exit(1)
 
     t0 = time.perf_counter()
-    results = perform_search_internal(query, top_k=args.top_k, session_filter=args.session)
+    results = perform_search_internal(
+        query,
+        top_k=args.top_k,
+        session_filter=args.session,
+        include_sessions=not args.no_sessions,
+    )
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     try:
         from mcp_telemetry import record_query

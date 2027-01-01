@@ -90,6 +90,31 @@ def redact_secrets(text: str) -> str:
     return scrubbed
 
 
+def sanitize_fts5_query(raw_query: str) -> str:
+    """Convert arbitrary user search text (hyphens, dots, #, paths, unclosed quotes) into a safe SQLite FTS5 MATCH expression (#124, #186)."""
+    tokens = (raw_query or "").strip().split()
+    if not tokens:
+        return ""
+
+    out: list[str] = []
+    pending_op: str | None = None
+    for tok in tokens:
+        if tok in ("AND", "OR", "NOT"):
+            if out and pending_op is None:
+                pending_op = tok
+            continue
+        cleaned = tok.strip('"')
+        if not re.search(r"\w", cleaned):
+            continue
+        quoted = '"' + cleaned.replace('"', '""') + '"'
+        if pending_op and out:
+            out.append(pending_op)
+        pending_op = None
+        out.append(quoted)
+
+    return " ".join(out)
+
+
 def validate_session_id(session_id: str | None) -> str:
     """Strictly validate `session_id` to prevent path traversal (`../`) and glob injection (#197)."""
     if not session_id or not isinstance(session_id, str):
@@ -409,12 +434,15 @@ def _harden_history_db_files(db_path: Path) -> None:
 
 
 def connect_history_db(db_path: Path | str, *, readonly: bool = False):
-    """Open history.db with WAL mode, 5s busy timeout, and 0600/NTFS user-only ACLs (#197)."""
+    """Open history.db with WAL mode, 5s busy timeout, and 0600/NTFS user-only ACLs (#197, #186)."""
     import sqlite3
 
     p = Path(db_path)
     if readonly:
-        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5.0)
+        if not p.is_file():
+            raise FileNotFoundError(f"history.db not found: {p}")
+        ro_uri = f"{p.resolve().as_uri()}?mode=ro"
+        conn = sqlite3.connect(ro_uri, uri=True, timeout=5.0)
         conn.execute("PRAGMA busy_timeout=5000;")
         return conn
     p.parent.mkdir(parents=True, exist_ok=True)

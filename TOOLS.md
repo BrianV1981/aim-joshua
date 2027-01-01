@@ -28,7 +28,7 @@ Commands:
 * **`aim projects set <n> "<Status>"`** / **`aim projects view <n>`**: Set custom Status or inspect board + issue detail.
 
 ## 2. Memory, Hybrid RAG, Shared MCP Engine & Cartridge Exchange
-* **`aim search "<query>" [--top-k N] [--full] [--session ID] [--json]`**: Executes `<100ms` Two-Tier LanceDB Hybrid Search (Vectors + Tantivy BM25 + pure-PyArrow RRF + batched `metadata.chunk` sandwich expansion) over `memory_lance` and mounted `.parquet` cartridges.
+* **`aim search "<query>" [--top-k N] [--full] [--session ID] [--no-sessions] [--json]`**: Executes `<100ms` Unified Two-Tier Hybrid Search (LanceDB Vectors + Tantivy BM25 + pure-PyArrow RRF + batched `metadata.chunk` sandwich expansion + sanitized FTS5 `history.db` session recall) over `memory_lance`, mounted `.parquet` cartridges, and sealed project sessions (`--no-sessions` excludes `history.db`).
 * **`aim index [--dir <path>] [--allow-lexical-only] [--reembed]`**: Incrementally indexes `AGENTS.md`, `joshua_os_docs/`, `artifacts/AUDIT_*.md`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, aborting before mutation on offline/partial embeddings unless `--allow-lexical-only` is set and keying cached vectors on `(session_id, sha256, provider:model)`.
 * **`aim map`**: Prints the projected Knowledge Map of indexed sources and mounted Parquet cartridges.
 * **`aim stats [--days N] [--project <name>] [--json]`**: Aggregates privacy-safe MCP and CLI retrieval telemetry across `~/.aim/mcp_calls.jsonl` and rotated `.prev` logs.

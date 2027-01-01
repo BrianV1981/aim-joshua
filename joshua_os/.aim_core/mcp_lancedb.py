@@ -239,14 +239,46 @@ def _count_lance_rows(db_path: str) -> int | None:
     return None
 
 
+def _count_history_sessions(db_path: str | None) -> int | None:
+    """Return archived session count from `<os_dir>/archive/history.db` read-only (#186)."""
+    if not db_path:
+        return None
+    norm = os.path.normpath(os.path.abspath(db_path))
+    os_dir = os.path.dirname(norm)
+    if os.path.basename(norm) != "memory_lance" and not os.path.isdir(os.path.join(os_dir, ".aim_core")):
+        return None
+    hist_db = os.path.join(os_dir, "archive", "history.db")
+    if not os.path.isfile(hist_db):
+        return None
+    conn = None
+    try:
+        if _current_dir not in sys.path:
+            sys.path.insert(0, _current_dir)
+        from blackbox_vault import connect_history_db
+
+        conn = connect_history_db(hist_db, readonly=True)
+        row = conn.execute("SELECT COUNT(*) FROM history").fetchone()
+        return int(row[0]) if row is not None else 0
+    except Exception:
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("mcp_lancedb._count_history_sessions.close", exc)
+
+
 def _get_db_freshness(
     db_path: str | None,
     workspace_path: str | None = None,
     *,
     stale_grace_seconds: int = 300,
 ) -> dict:
-    """Collect lightweight (<5ms) freshness & staleness metadata against actual indexed docs (#187, #196)."""
-    meta = {"chunks": None, "indexed_age": None, "stale": False}
+    """Collect lightweight (<5ms) freshness & staleness metadata against actual indexed docs (#187, #196, #186)."""
+    meta = {"chunks": None, "sessions": None, "indexed_age": None, "stale": False}
     if not db_path or not os.path.isdir(db_path):
         return meta
 
@@ -255,6 +287,7 @@ def _get_db_freshness(
         meta["indexed_age"] = _format_relative_age(db_mtime)
 
     meta["chunks"] = _count_lance_rows(db_path)
+    meta["sessions"] = _count_history_sessions(db_path)
 
     ws = workspace_path
     if not ws:
@@ -331,7 +364,12 @@ def _record_mcp_telemetry(
         log_swallowed("mcp_lancedb.search_lancedb.telemetry", exc)
 
 
-def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> str:
+def _execute_memory_search(
+    query: str,
+    top_k: int = 10,
+    include_sessions: bool = True,
+    ctx: Context = None,
+) -> str:
     t0 = time.perf_counter()
     workspace_path = _resolve_workspace(ctx)
     db_path, subfolder_dbs, error = _resolve_db_path(workspace_path)
@@ -355,10 +393,11 @@ def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> 
     try:
         from retriever import perform_search
 
+        extra_kw = {} if include_sessions else {"include_sessions": False}
         if subfolder_dbs:
             results = []
             for sub_name, sub_db in subfolder_dbs:
-                sub_hits = perform_search(query, top_k=top_k, db_path=sub_db) or []
+                sub_hits = perform_search(query, top_k=top_k, db_path=sub_db, **extra_kw) or []
                 for hit in sub_hits:
                     hit_copy = dict(hit)
                     orig_src = hit_copy.get("filename") or hit_copy.get("source_db") or hit_copy.get("session_id") or "Unknown"
@@ -367,9 +406,9 @@ def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> 
             results.sort(key=lambda r: r.get("score", 0.0), reverse=True)
             results = results[:top_k]
             db_label = "[umbrella] " + ", ".join(name for name, _ in subfolder_dbs)
-            freshness = {"chunks": None, "indexed_age": None, "stale": False}
+            freshness = {"chunks": None, "sessions": None, "indexed_age": None, "stale": False}
         else:
-            results = perform_search(query, top_k=top_k, db_path=db_path)
+            results = perform_search(query, top_k=top_k, db_path=db_path, **extra_kw)
             db_label = db_path
             freshness = _get_db_freshness(db_path, workspace_path=workspace_path)
 
@@ -389,6 +428,8 @@ def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> 
         meta_parts = [f"DB: {db_label}"]
         if freshness.get("chunks") is not None:
             meta_parts.append(f"Chunks: {freshness['chunks']}")
+        if include_sessions and freshness.get("sessions") is not None:
+            meta_parts.append(f"Sessions: {freshness['sessions']}")
         if freshness.get("indexed_age"):
             meta_parts.append(f"Indexed: {freshness['indexed_age']}")
         provenance_line = " | ".join(meta_parts)
@@ -416,8 +457,13 @@ def _execute_memory_search(query: str, top_k: int = 10, ctx: Context = None) -> 
 
 
 @mcp.tool()
-def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
-    """Recall this project's institutional memory (wiki pages, architectural decisions, operational mandates, and indexed docs) using hybrid semantic + BM25 search.
+def search_lancedb(
+    query: str,
+    top_k: int = 10,
+    include_sessions: bool = True,
+    ctx: Context = None,
+) -> str:
+    """Recall this project's institutional memory (wiki pages, architectural decisions, operational mandates, indexed docs, and sealed session history) using hybrid semantic + BM25 search.
 
     Prefer this tool FIRST before grepping files whenever answering 'why did we...',
     'what happened with issue #X', or cross-file architectural/protocol questions.
@@ -425,19 +471,36 @@ def search_lancedb(query: str, top_k: int = 10, ctx: Context = None) -> str:
     Args:
         query: Natural-language question or keywords to search across project memory.
         top_k: Maximum ranked memory fragments to return (default 10).
+        include_sessions: Also search sealed session Flight Records in joshua_os/archive/history.db (default True).
     """
-    return _execute_memory_search(query=query, top_k=top_k, ctx=ctx)
+    return _execute_memory_search(
+        query=query,
+        top_k=top_k,
+        include_sessions=include_sessions,
+        ctx=ctx,
+    )
 
 
 @mcp.tool()
-def recall_memory(query: str, top_k: int = 10, ctx: Context = None) -> str:
-    """Alias for search_lancedb: recall this project's architectural decisions, wiki lore, and operational mandates via hybrid semantic + BM25 search.
+def recall_memory(
+    query: str,
+    top_k: int = 10,
+    include_sessions: bool = True,
+    ctx: Context = None,
+) -> str:
+    """Alias for search_lancedb: recall this project's architectural decisions, wiki lore, operational mandates, and sealed session history via hybrid semantic + BM25 search.
 
     Args:
         query: Natural-language question or keywords to recall from project memory.
         top_k: Maximum ranked memory fragments to return (default 10).
+        include_sessions: Also search sealed session Flight Records in joshua_os/archive/history.db (default True).
     """
-    return _execute_memory_search(query=query, top_k=top_k, ctx=ctx)
+    return _execute_memory_search(
+        query=query,
+        top_k=top_k,
+        include_sessions=include_sessions,
+        ctx=ctx,
+    )
 
 
 def main():

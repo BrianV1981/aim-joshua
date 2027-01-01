@@ -166,29 +166,9 @@ def cmd_sessions(args):
 
 def _sanitize_fts5_query(raw_query: str) -> str:
     """Convert arbitrary user search text (hyphens, dots, #, paths) into a safe SQLite FTS5 MATCH expression."""
-    import re
+    from blackbox_vault import sanitize_fts5_query
 
-    tokens = (raw_query or "").strip().split()
-    if not tokens:
-        return ""
-
-    out: list[str] = []
-    pending_op: str | None = None
-    for tok in tokens:
-        if tok in ("AND", "OR", "NOT"):
-            if out and pending_op is None:
-                pending_op = tok
-            continue
-        cleaned = tok.strip('"')
-        if not re.search(r"\w", cleaned):
-            continue
-        quoted = '"' + cleaned.replace('"', '""') + '"'
-        if pending_op and out:
-            out.append(pending_op)
-        pending_op = None
-        out.append(quoted)
-
-    return " ".join(out)
+    return sanitize_fts5_query(raw_query)
 
 
 def cmd_search_sessions(args):

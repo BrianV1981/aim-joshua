@@ -149,6 +149,8 @@ def cmd_search(args):
         retriever_args += ["--session", args.session]
     if getattr(args, "json", False):
         retriever_args += ["--json"]
+    if getattr(args, "no_sessions", False):
+        retriever_args += ["--no-sessions"]
     run_script(os.path.join(AIM_CORE_DIR, "retriever.py"), retriever_args)
 
 
@@ -2065,12 +2067,17 @@ def build_parser() -> argparse.ArgumentParser:
     merge_batch_parser.add_argument("--push", action="store_true", help="Push merged default branch to origin")
     merge_batch_parser.add_argument("--yes", "-y", action="store_true", help="Confirm batch merge non-interactively")
 
-    search_parser = subparsers.add_parser("search", help="Hybrid vector + BM25 search over LanceDB")
+    search_parser = subparsers.add_parser("search", help="Unified hybrid vector + BM25 search over LanceDB and archived sessions")
     search_parser.add_argument("query", nargs="+")
     search_parser.add_argument("--top-k", type=int)
     search_parser.add_argument("--full", action="store_true")
     search_parser.add_argument("--session", type=str)
     search_parser.add_argument("--json", action="store_true")
+    search_parser.add_argument(
+        "--no-sessions",
+        action="store_true",
+        help="Search LanceDB docs/cartridges only, excluding archived session history.db (#186)",
+    )
 
     stats_parser = subparsers.add_parser("stats", help="Show MCP and CLI retrieval telemetry stats (#177)")
     stats_parser.add_argument("--days", type=int, default=None, help="Filter to records from the last N days")
