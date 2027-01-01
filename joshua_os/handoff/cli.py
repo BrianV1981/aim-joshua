@@ -79,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         res = run_blackbox_cron(
             adapter=adapter,
             root=root,
+            cwd=Path(args.project_root or root),
             since_mtime=args.since_mtime or 0.0,
             limit=args.limit,
         )

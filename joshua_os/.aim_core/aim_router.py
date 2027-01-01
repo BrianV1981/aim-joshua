@@ -41,7 +41,16 @@ def _resolve_python(aim_root: str) -> str:
     return sys.executable
 
 
-def _read_stdin_nonblocking() -> str:
+def _read_stdin_bounded(
+    *,
+    first_byte_timeout: float = 0.25,
+    chunk_timeout: float = 1.0,
+    max_bytes: int = 16 * 1024 * 1024,
+) -> str:
+    """
+    Drain piped hook stdin completely (including >64 KB payloads exceeding one OS pipe buffer)
+    without hanging indefinitely if a caller leaves an empty pipe open (#198).
+    """
     if sys.stdin is None or sys.stdin.closed:
         return ""
     try:
@@ -52,23 +61,50 @@ def _read_stdin_nonblocking() -> str:
 
     if os.name != "nt":
         try:
-            import fcntl
             import select
 
-            if select.select([sys.stdin], [], [], 0.0)[0]:
-                fd = sys.stdin.fileno()
-                fl = fcntl.fcntl(fd, fcntl.F_GETFL)
-                fcntl.fcntl(fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
-                return sys.stdin.read() or ""
-            return ""
-        except Exception:
-            return ""
+            fd = sys.stdin.fileno()
+            if not select.select([fd], [], [], first_byte_timeout)[0]:
+                return ""
 
-    # Windows: piped stdin from hook runner reaches EOF once payload is sent
-    try:
-        return sys.stdin.read() or ""
-    except Exception:
+            chunks: list[bytes] = []
+            total = 0
+            while total < max_bytes:
+                data = os.read(fd, min(65536, max_bytes - total))
+                if not data:
+                    break
+                chunks.append(data)
+                total += len(data)
+                if not select.select([fd], [], [], chunk_timeout)[0]:
+                    break
+            return b"".join(chunks).decode("utf-8", errors="replace")
+        except Exception:
+            try:
+                return sys.stdin.read() or ""
+            except Exception:
+                return ""
+
+    # Windows: drain binary buffer on a daemon thread so large pipes drain fully while idle open pipes time out
+    import threading
+
+    buf_holder: list[bytes] = []
+
+    def _win_reader():
+        try:
+            raw_stream = getattr(sys.stdin, "buffer", None)
+            if raw_stream is not None:
+                buf_holder.append(raw_stream.read(max_bytes) or b"")
+            else:
+                buf_holder.append((sys.stdin.read(max_bytes) or "").encode("utf-8", errors="replace"))
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_win_reader, daemon=True)
+    t.start()
+    t.join(timeout=max(2.0, chunk_timeout * 2.0))
+    if not buf_holder:
         return ""
+    return buf_holder[0].decode("utf-8", errors="replace")
 
 
 def main():
@@ -88,11 +124,21 @@ def main():
         sys.exit(0)
 
     venv_python = _resolve_python(aim_root)
-    input_data = _read_stdin_nonblocking()
+    input_data = _read_stdin_bounded()
     cmd = [venv_python, script_path]
+    try:
+        hook_timeout = float(os.environ.get("AIM_HOOK_TIMEOUT", "5"))
+    except ValueError:
+        hook_timeout = 5.0
 
     try:
-        process = subprocess.run(cmd, input=input_data, text=True, capture_output=True)
+        process = subprocess.run(
+            cmd,
+            input=input_data,
+            text=True,
+            capture_output=True,
+            timeout=hook_timeout,
+        )
         if process.stderr:
             sys.stderr.write(f"\n[A.I.M. HOOK DIAGNOSTIC] {hook_script_name} stderr:\n{process.stderr}\n")
 
@@ -114,6 +160,11 @@ def main():
                 print("{}")
         else:
             print("{}")
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(
+            f"\n[A.I.M. HOOK DIAGNOSTIC] {hook_script_name} timed out after {hook_timeout}s. Returning empty response.\n"
+        )
+        print("{}")
     except Exception as e:
         sys.stderr.write(f"\n[A.I.M. HOOK DIAGNOSTIC] Core Router Exception executing {hook_script_name}: {e}\n")
         print("{}")

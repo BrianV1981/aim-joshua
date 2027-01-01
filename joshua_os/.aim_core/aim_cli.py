@@ -1527,25 +1527,75 @@ def cmd_update(args):
                 shutil.rmtree(transient, ignore_errors=True)
 
 
-def ensure_hooks_mapped():
-    """Self-heals stale hook paths in global Antigravity settings when a workspace is moved."""
+def _aim_hook_command_is_healthy(cmd_str: str) -> bool:
+    """Return True iff `cmd_str` uses `aim_router.py` AND both its Python executable and router file exist (#198)."""
+    import shlex
+
+    if not cmd_str or "aim_router.py" not in cmd_str:
+        return False
+    try:
+        raw_tokens = shlex.split(cmd_str, posix=(os.name != "nt"))
+    except ValueError:
+        return False
+    tokens = [t.strip('"').strip("'") for t in raw_tokens if t.strip()]
+    if len(tokens) < 2:
+        return False
+
+    py_bin = tokens[0]
+    if os.path.isabs(py_bin) or "/" in py_bin or "\\" in py_bin:
+        if not os.path.isfile(py_bin):
+            return False
+    else:
+        if shutil.which(py_bin) is None:
+            return False
+
+    router_tok = next((t for t in tokens[1:] if t.endswith("aim_router.py")), None)
+    if not router_tok or not os.path.isfile(router_tok):
+        return False
+    return True
+
+
+def ensure_hooks_mapped(settings_paths: list[str] | None = None):
+    """Self-heals stale hook commands or dead venv Python paths in Antigravity settings (#198)."""
     from config_utils import get_agy_settings_paths
 
-    settings_paths = get_agy_settings_paths(existing_only=True)
-    if not settings_paths:
-        return
+    managed_hook_names = {
+        "cognitive-mantra",
+        "session-summarizer",
+        "failsafe-context-snapshot",
+        "coreference-rewriter",
+    }
+    target_paths = settings_paths if settings_paths is not None else get_agy_settings_paths(existing_only=True)
+    if not target_paths:
+        return False
     try:
         needs_update = False
-        for settings_path in settings_paths:
+        for settings_path in target_paths:
+            if not os.path.isfile(settings_path):
+                continue
             with open(settings_path, "r", encoding="utf-8") as f:
                 settings = json.load(f)
-            after_hooks = settings.get("hooks", {}).get("AfterTool", [])
-            for entry in after_hooks:
-                for hook in entry.get("hooks", []):
-                    if hook.get("name") == "cognitive-mantra":
-                        if "aim_router.py" not in hook.get("command", ""):
-                            needs_update = True
-                            break
+            hooks_root = settings.get("hooks", {})
+            if not isinstance(hooks_root, dict):
+                continue
+            for event_groups in hooks_root.values():
+                if not isinstance(event_groups, list):
+                    continue
+                for entry in event_groups:
+                    if not isinstance(entry, dict):
+                        continue
+                    for hook in entry.get("hooks", []):
+                        if not isinstance(hook, dict):
+                            continue
+                        cmd_val = str(hook.get("command") or "")
+                        if hook.get("name") in managed_hook_names or "aim_router.py" in cmd_val:
+                            if not _aim_hook_command_is_healthy(cmd_val):
+                                needs_update = True
+                                break
+                    if needs_update:
+                        break
+                if needs_update:
+                    break
             if needs_update:
                 break
 
@@ -1556,10 +1606,12 @@ def ensure_hooks_mapped():
                 import aim_init
 
                 aim_init.register_hooks()
+                return True
             except Exception as exc:
                 log_swallowed("aim_cli.ensure_hooks_upgraded.register_hooks", exc)
     except Exception as exc:
         log_swallowed("aim_cli.ensure_hooks_upgraded", exc)
+    return False
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -37,6 +37,7 @@ archive/.raw_jsonl_blackbox/
 **/blackbox.key
 joshua_os/continuity/
 joshua_os/.aim_core/temp/
+joshua_os/hooks/.state/
 hooks/.state/
 **/hooks/.state/
 tmp/

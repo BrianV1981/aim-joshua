@@ -90,9 +90,7 @@ class FixtureAdapter:
                 continue
             sid = child.name
             meta_cwd = self._meta_cwd(sid)
-            if cwd is not None:
-                if not meta_cwd:
-                    continue
+            if cwd is not None and meta_cwd:
                 try:
                     if Path(meta_cwd).resolve() != Path(cwd).resolve():
                         continue

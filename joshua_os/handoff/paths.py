@@ -31,21 +31,7 @@ def cron_state_dir(root: Path | None = None) -> Path:
     return d
 
 
-def wiki_root(root: Path | None = None) -> Path:
-    r = root or vessel_root()
-    w = r / "joshua_os" / "memory-wiki"
-    w.mkdir(parents=True, exist_ok=True)
-    (w / "pages").mkdir(exist_ok=True)
-    return w
-
-
 def fr_cache_dir(root: Path | None = None) -> Path:
     d = continuity_dir(root) / "flight_records"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def memory_db_dir(root: Path | None = None) -> Path:
-    d = (root or vessel_root()) / "joshua_os" / "memory_lance" / "handoff_vnext"
     d.mkdir(parents=True, exist_ok=True)
     return d

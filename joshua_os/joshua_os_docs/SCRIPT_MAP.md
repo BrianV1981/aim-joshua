@@ -35,7 +35,7 @@ This document maps every active Python module and hook in `joshua_os/`. Use it t
 * **`aim_vault.py`**: OS keyring secret helper and `aim vault doctor` diagnostics.
 * **`extract_signal.py` & `session_naming.py`**: Pure-Python transcript noise stripper and human-readable Flight Record renderer.
 * **`handoff_pulse_generator.py`, `heartbeat.py`, `maintenance.py`, `audit_tools.py`, `recall_tools.py`**: Continuity pulse generator, `aim health` check, rolling archive janitor + locked LanceDB compaction, and session synthesis helpers.
-* **`joshua_os/handoff/` (`cli.py`, `handoff_core.py`, `blackbox_cron.py`, `flight_record.py`, `embed_store.py`, `packet.py`, `paths.py`, `adapters/`)**: Structured Handoff vNext pipeline (`handoff`, `blackbox-cron`, `e2e-staged`).
+* **`joshua_os/handoff/` (`cli.py`, `handoff_core.py`, `blackbox_cron.py`, `flight_record.py`, `packet.py`, `paths.py`, `adapters/`)**: Structured workspace-scoped Handoff vNext pipeline (`handoff`, `blackbox-cron`, `e2e-staged`).
 
 ---
 

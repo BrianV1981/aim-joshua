@@ -23,10 +23,12 @@ def run_blackbox_cron(
     *,
     adapter: _Adapter,
     root: Optional[Path] = None,
+    cwd: Optional[Path] = None,
     since_mtime: float = 0.0,
     limit: int = 200,
 ) -> JobResult:
-    root = Path(root) if root else vessel_root()
+    root = Path(root).resolve() if root else vessel_root()
+    effective_cwd = Path(cwd).resolve() if cwd is not None else root
     state_dir = cron_state_dir(root)
     # ensure engine path for blackbox_vault
     core = root / "joshua_os" / ".aim_core"
@@ -36,7 +38,7 @@ def run_blackbox_cron(
 
     from blackbox_vault import vault_session  # type: ignore
 
-    sessions = adapter.list_sessions(cwd=None, since_mtime=since_mtime)[:limit]
+    sessions = adapter.list_sessions(cwd=effective_cwd, since_mtime=since_mtime)[:limit]
     sealed = []
     failed = []
     for ref in sessions:
