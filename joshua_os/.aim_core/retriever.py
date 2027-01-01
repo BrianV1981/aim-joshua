@@ -12,7 +12,7 @@ _CORE_DIR = os.path.dirname(os.path.abspath(__file__))
 if _CORE_DIR not in sys.path:
     sys.path.insert(0, _CORE_DIR)
 
-from config_utils import CONFIG, find_os_root
+from config_utils import CONFIG, find_os_root, load_models_config_for_db
 
 
 def find_aim_root():
@@ -44,7 +44,23 @@ def get_active_aim_root(db_path=None):
     return AIM_ROOT
 
 
-from plugins.datajack.forensic_utils import get_embedding
+from plugins.datajack.forensic_utils import get_embedding, has_in_process_provider_override
+
+
+def _resolve_query_models_config(db_path=None):
+    """
+    Resolve active project's `<os_root>/.aim_core/CONFIG.json` `models` block from `db_path` (#195).
+    When `db_path` targets a specific project without its own `CONFIG.json`, isolate it to clean
+    defaults rather than leaking another project's startup `CONFIG` (unless module globals were
+    explicitly monkeypatched in-process).
+    """
+    target_db = db_path or os.path.join(get_active_aim_root(), "memory_lance")
+    cfg = load_models_config_for_db(target_db, fallback_to_defaults=False)
+    if cfg is not None:
+        return cfg
+    if db_path and not has_in_process_provider_override():
+        return load_models_config_for_db(target_db, fallback_to_defaults=True)
+    return None
 
 
 def get_fragment_hash(res):
@@ -272,8 +288,15 @@ def expand_sandwich_context(results, db_path=None):
 def perform_search_internal(query, top_k=10, session_filter=None, db_path=None):
     from lance_backend import VectorBackend
 
+    models_cfg = _resolve_query_models_config(db_path=db_path)
     try:
-        query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
+        if models_cfg is not None:
+            try:
+                query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY", models_config=models_cfg)
+            except TypeError:
+                query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
+        else:
+            query_vec = get_embedding(query, task_type="RETRIEVAL_QUERY")
     except Exception:
         query_vec = None
 

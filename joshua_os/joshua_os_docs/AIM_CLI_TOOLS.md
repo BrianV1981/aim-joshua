@@ -19,8 +19,8 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
   * *Usage:* Executes Two-Tier Hybrid Search (LanceDB vectors + Tantivy BM25 FTS + RRF reranking) across `joshua_os/memory_lance` and mounted `.parquet` cartridges.
 * **`aim map`**
   * *Usage:* Prints the Knowledge Map of indexed sources and mounted cartridges.
-* **`aim index [--dir <path>] [--allow-lexical-only]`**
-  * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors for unchanged chunks. Offline runs **refuse to write zero-vector fragments and exit `1`**; pass `--allow-lexical-only` for intentional FTS-only indexing (#156).
+* **`aim index [--dir <path>] [--allow-lexical-only] [--reembed]`**
+  * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors keyed by `(session_id, sha256, provider:model)` for unchanged chunks. Offline or partial-failure runs **abort before mutating LanceDB and exit `1`**; pass `--allow-lexical-only` for intentional FTS-only indexing (#156, #195) or `--reembed` (`--rebuild`) to regenerate all vectors when switching embedding models (#157, #195).
 * **`aim stats [--days N] [--project <name>] [--json]`**
   * *Usage:* Aggregates privacy-safe MCP and CLI retrieval telemetry from `~/.aim/mcp_calls.jsonl` (override `AIM_TELEMETRY_PATH`; disable with `AIM_NO_TELEMETRY=1`): total calls by channel, hit rate, latency median/p95, and per-project usage (#177).
 

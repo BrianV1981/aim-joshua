@@ -282,6 +282,113 @@ def load_config(config_path=None):
 
 CONFIG = load_config()
 
+_PROJECT_MODELS_CACHE: dict[str, tuple[int, dict]] = {}
+
+
+def _is_boundary_dir(path_obj: Path) -> bool:
+    """Return True if path_obj is filesystem root, $HOME, or the shared MCP engine root."""
+    if path_obj.parent == path_obj:
+        return True
+    norm_cand = os.path.normcase(os.path.abspath(str(path_obj))).rstrip("/\\")
+    home_norm = os.path.normcase(os.path.abspath(os.path.expanduser("~"))).rstrip("/\\")
+    if norm_cand == home_norm:
+        return True
+    engine_env = os.environ.get("AIM_ENGINE_ROOT", "").strip()
+    engine_root = (
+        os.path.abspath(os.path.expanduser(engine_env))
+        if engine_env
+        else os.path.join(os.path.abspath(os.path.expanduser("~")), ".aim", "engine")
+    )
+    engine_norm = os.path.normcase(engine_root).rstrip("/\\")
+    if norm_cand == engine_norm or norm_cand.startswith(engine_norm + os.sep):
+        return True
+    return False
+
+
+def resolve_project_config_path_for_db(db_path: str | None) -> str | None:
+    """Locate `<project>/joshua_os/.aim_core/CONFIG.json` (or flat `.aim_core/CONFIG.json`) for `db_path` (#195)."""
+    if not db_path:
+        return None
+    try:
+        resolved = Path(os.path.abspath(os.path.expanduser(str(db_path)))).resolve()
+    except OSError:
+        return None
+
+    for cand in (resolved, *resolved.parents):
+        if _is_boundary_dir(cand):
+            break
+        direct_cfg = cand / ".aim_core" / "CONFIG.json"
+        if direct_cfg.is_file():
+            return str(direct_cfg)
+        nested_cfg = cand / "joshua_os" / ".aim_core" / "CONFIG.json"
+        if nested_cfg.is_file():
+            return str(nested_cfg)
+    return None
+
+
+def normalize_models_config(raw_models: dict | None) -> dict:
+    """Normalize a `models` config block with provider-aware defaults without touching disk (#195)."""
+    defaults = build_default_config()["models"]
+    merged = copy.deepcopy(defaults)
+    src = raw_models if isinstance(raw_models, dict) else {}
+    for key, val in src.items():
+        merged[key] = copy.deepcopy(val)
+
+    ptype = str(merged.get("embedding_provider") or "local").strip().lower()
+    if ptype == "ollama":
+        ptype = "local"
+    merged["embedding_provider"] = ptype
+
+    raw_model = str(src.get("embedding") or "").strip()
+    if not raw_model:
+        if ptype == "google":
+            merged["embedding"] = "gemini-embedding-001"
+        elif ptype == "openai-compat":
+            merged["embedding"] = "text-embedding-3-small"
+        else:
+            merged["embedding"] = defaults["embedding"]
+
+    raw_ep = str(src.get("embedding_endpoint") or "").strip()
+    if not raw_ep:
+        if ptype == "openai-compat":
+            merged["embedding_endpoint"] = "https://api.openai.com/v1/embeddings"
+        else:
+            merged["embedding_endpoint"] = defaults["embedding_endpoint"]
+
+    return merged
+
+
+def load_models_config_for_db(db_path: str | None, *, fallback_to_defaults: bool = False) -> dict | None:
+    """
+    Read-only per-project `models` config loader for `db_path` (#195, #176).
+    Never mutates global `CONFIG` and never rewrites the target project's `CONFIG.json`.
+    Cached by `(config_path, mtime_ns)`.
+    """
+    cfg_path = resolve_project_config_path_for_db(db_path)
+    if not cfg_path:
+        return normalize_models_config(None) if fallback_to_defaults else None
+
+    cache_key = os.path.normcase(os.path.abspath(cfg_path))
+    try:
+        mtime_ns = os.stat(cfg_path).st_mtime_ns
+    except OSError:
+        return normalize_models_config(None) if fallback_to_defaults else None
+
+    cached = _PROJECT_MODELS_CACHE.get(cache_key)
+    if cached is not None and cached[0] == mtime_ns:
+        return copy.deepcopy(cached[1])
+
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            disk_cfg = json.load(fh)
+        if not isinstance(disk_cfg, dict):
+            return normalize_models_config(None) if fallback_to_defaults else None
+        models_cfg = normalize_models_config(disk_cfg.get("models"))
+        _PROJECT_MODELS_CACHE[cache_key] = (mtime_ns, models_cfg)
+        return copy.deepcopy(models_cfg)
+    except Exception:
+        return normalize_models_config(None) if fallback_to_defaults else None
+
 
 def resolve_venv_python(os_root=None):
     """Cross-platform venv Python resolver (supports Linux/macOS venv/bin and Windows venv/Scripts + worktree fallbacks)."""

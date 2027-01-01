@@ -150,6 +150,8 @@ def cmd_index(args):
         cmd_args.extend(["--dir", args.dir])
     if getattr(args, "allow_lexical_only", False):
         cmd_args.append("--allow-lexical-only")
+    if getattr(args, "reembed", False):
+        cmd_args.append("--reembed")
     run_script(os.path.join(AIM_CORE_DIR, "bootstrap_brain.py"), cmd_args)
 
 
@@ -1646,6 +1648,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-lexical-only",
         action="store_true",
         help="Index for FTS-only search even when embeddings are offline (writes zero vectors)",
+    )
+    index_parser.add_argument(
+        "--reembed",
+        "--rebuild",
+        dest="reembed",
+        action="store_true",
+        help="Force re-embedding all chunks and allow switching embedding models (#195, #157)",
     )
 
     handoff_parser = subparsers.add_parser("handoff", aliases=["pulse"], help="Generate session flight record pulse")

@@ -14,15 +14,29 @@ if current_dir not in sys.path:
 if aim_root not in sys.path:
     sys.path.append(aim_root)
 
-from config_utils import AIM_ROOT, CONFIG, PROJECT_ROOT
+from config_utils import AIM_ROOT, CONFIG, PROJECT_ROOT, load_models_config_for_db
 from lance_backend import VectorBackend, list_lance_tables
-from plugins.datajack.forensic_utils import chunk_text, get_embedding
+from plugins.datajack.forensic_utils import (
+    chunk_text,
+    get_active_embed_model_id,
+    get_embedding,
+    has_in_process_provider_override,
+)
 
 
-def verify_embedding_engine():
+def _call_get_embedding(text: str, models_config: dict | None = None):
+    if models_config is not None:
+        try:
+            return get_embedding(text, models_config=models_config)
+        except TypeError:
+            return get_embedding(text)
+    return get_embedding(text)
+
+
+def verify_embedding_engine(models_config: dict | None = None):
     test_text = "Establishing foundation knowledge."
     try:
-        vec = get_embedding(test_text)
+        vec = _call_get_embedding(test_text, models_config=models_config)
         if vec:
             return True
     except Exception as e:
@@ -37,21 +51,22 @@ def _is_nonzero_vector(vec) -> bool:
     return any(float(v) != 0.0 for v in vec)
 
 
-def _load_existing_vector_map(backend) -> dict:
+def _inspect_existing_vectors(backend) -> tuple[dict, set[str]]:
     """
-    Build a lookup of existing non-zero 768-dim vectors keyed by `(session_id, sha256)`
-    and `(session_id, content)` so unchanged chunks skip redundant Ollama HTTP calls
-    and offline `aim index` runs never overwrite real embeddings with zero vectors (Issue #130).
+    Build a lookup of existing non-zero 768-dim vectors keyed strictly by
+    `(session_id, sha256, embed_model)` and `(session_id, content, embed_model)`
+    plus the set of distinct `embed_model` identifiers present in LanceDB (#130, #157, #195).
     """
-    cache = {}
+    cache: dict = {}
+    models_seen: set[str] = set()
     try:
         db = getattr(backend, "db", None)
         table_name = getattr(backend, "table_name", "fragments")
         if db is None or table_name not in list_lance_tables(db):
-            return cache
+            return cache, models_seen
         rows = db.open_table(table_name).to_arrow().to_pylist()
     except Exception:
-        return cache
+        return cache, models_seen
 
     for row in rows:
         vec = row.get("vector")
@@ -59,19 +74,35 @@ def _load_existing_vector_map(backend) -> dict:
             continue
         sid = str(row.get("session_id") or "")
         content = str(row.get("content") or "")
-        vec_f = [float(x) for x in vec]
-        if sid and content:
-            chunk_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
-            cache[(sid, chunk_sha)] = vec_f
-            cache[(sid, content)] = vec_f
+        row_model = ""
+        meta = {}
         try:
-            meta = json.loads(row.get("metadata") or "{}")
-            if isinstance(meta, dict) and meta.get("sha256") and sid:
-                cache[(sid, str(meta["sha256"]))] = vec_f
+            parsed = json.loads(row.get("metadata") or "{}")
+            if isinstance(parsed, dict):
+                meta = parsed
+                row_model = str(meta.get("embed_model") or "").strip()
         except Exception as exc:
             from aim_logging import log_swallowed
 
             log_swallowed("bootstrap_brain._load_existing_vector_cache", exc)
+
+        if not row_model or row_model.startswith("lexical:"):
+            continue
+
+        models_seen.add(row_model)
+        vec_f = [float(x) for x in vec]
+        if sid and content:
+            chunk_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            cache[(sid, chunk_sha, row_model)] = vec_f
+            cache[(sid, content, row_model)] = vec_f
+        if meta.get("sha256") and sid:
+            cache[(sid, str(meta["sha256"]), row_model)] = vec_f
+    return cache, models_seen
+
+
+def _load_existing_vector_map(backend) -> dict:
+    """Return existing non-zero vectors keyed by `(session_id, sha256, embed_model)` (#195)."""
+    cache, _ = _inspect_existing_vectors(backend)
     return cache
 
 
@@ -104,11 +135,50 @@ def compute_doc_session_id(file_path, frag_type, *, base_dir=None, project_root=
     return f"{prefix}-{rel_key}", rel_key
 
 
-def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=False, allow_lexical_only=False):
-    embeddings_active = False if seed_default_lance else verify_embedding_engine()
-    # Issue #156: never write zero-vector fragments from an offline index run.
+def _abort_before_mutation_on_missing_vectors(zero_stats: dict, *, lexical_only: bool) -> None:
+    """Abort immediately BEFORE `upsert_fragments()` if any chunk lacked a non-zero embedding (#195)."""
+    if zero_stats.get("zero_skipped") and not lexical_only:
+        print(
+            f"\n[ERROR] Aborting before mutating LanceDB: refused to write "
+            f"{zero_stats['zero_skipped']} zero-vector fragment(s) while "
+            "the embedding provider is offline or returned an error.",
+            file=sys.stderr,
+        )
+        print(
+            "        Existing LanceDB rows were left untouched. "
+            "Start your embedding provider and re-run './aim index', "
+            "or pass --allow-lexical-only for FTS-only indexing.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def bootstrap_foundation(
+    target_dir=None,
+    *,
+    db_path=None,
+    seed_default_lance=False,
+    allow_lexical_only=False,
+    reembed=False,
+):
+    models_cfg = None
+    if not seed_default_lance and db_path and not has_in_process_provider_override():
+        models_cfg = load_models_config_for_db(db_path, fallback_to_defaults=False)
+
+    if seed_default_lance:
+        embeddings_active = False
+    elif models_cfg is not None:
+        try:
+            embeddings_active = verify_embedding_engine(models_cfg)
+        except TypeError:
+            embeddings_active = verify_embedding_engine()
+    else:
+        embeddings_active = verify_embedding_engine()
+
+    # Issue #156 / #195: never write zero-vector fragments or purge edited chunks during an offline run.
     # Seed assets (default_lance) are the only intentional lexical-only build.
     lexical_only = allow_lexical_only or seed_default_lance
+    active_embed_model = "lexical:seed" if seed_default_lance else get_active_embed_model_id(models_cfg)
     zero_stats = {"zero_skipped": 0}
     print("\n--- A.I.M. BRAIN BOOTSTRAP ---")
     if not embeddings_active and not lexical_only:
@@ -117,6 +187,13 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
             "Start your embedding provider, or pass --allow-lexical-only for FTS-only indexing.",
             file=sys.stderr,
         )
+        if reembed:
+            print(
+                "[ERROR] Cannot run '--reembed' while the embedding provider is offline. "
+                "Existing LanceDB rows were left untouched.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     if seed_default_lance:
         default_dir = db_path or os.path.join(AIM_ROOT, "assets", "default_lance")
@@ -127,7 +204,21 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
         existing_vectors = {}
     else:
         backend = VectorBackend(path=db_path) if db_path else VectorBackend()
-        existing_vectors = _load_existing_vector_map(backend)
+        cached_vectors, existing_models = _inspect_existing_vectors(backend)
+        if not lexical_only and not reembed and existing_models:
+            mismatched = sorted(m for m in existing_models if m != active_embed_model)
+            if mismatched:
+                print(
+                    f"\n[ERROR] Embedding model changed from {', '.join(mismatched)} to {active_embed_model}. "
+                    "Refusing to mix incompatible 768-dim vector spaces.",
+                    file=sys.stderr,
+                )
+                print(
+                    "        Re-run './aim index --reembed' to rebuild all vectors cleanly.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+        existing_vectors = {} if reembed else cached_vectors
 
     pending_fragments = []
     new_fragments = 0
@@ -152,9 +243,12 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
                 existing_vectors=existing_vectors,
                 allow_lexical_only=lexical_only,
                 stats=zero_stats,
+                embed_model=active_embed_model,
+                models_config=models_cfg,
             )
 
-        if pending_fragments:
+        _abort_before_mutation_on_missing_vectors(zero_stats, lexical_only=lexical_only)
+        if pending_fragments and (embeddings_active or lexical_only):
             backend.upsert_fragments(
                 pending_fragments,
                 purge_predicate=lambda row, incoming: row.get("session_id") in incoming,
@@ -195,6 +289,8 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
                     existing_vectors=existing_vectors,
                     allow_lexical_only=lexical_only,
                     stats=zero_stats,
+                    embed_model=active_embed_model,
+                    models_config=models_cfg,
                 )
 
         print("[2/2] Melting down Foundry materials into Engrams...")
@@ -213,6 +309,8 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
                             existing_vectors=existing_vectors,
                             allow_lexical_only=lexical_only,
                             stats=zero_stats,
+                            embed_model=active_embed_model,
+                            models_config=models_cfg,
                         )
 
         def _full_refresh_purge(row, incoming):
@@ -227,7 +325,8 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
                 return True
             return False
 
-        if pending_fragments:
+        _abort_before_mutation_on_missing_vectors(zero_stats, lexical_only=lexical_only)
+        if pending_fragments and (embeddings_active or lexical_only):
             backend.upsert_fragments(
                 pending_fragments,
                 purge_predicate=_full_refresh_purge,
@@ -254,19 +353,6 @@ def bootstrap_foundation(target_dir=None, *, db_path=None, seed_default_lance=Fa
     print(f"      -> New Fragments:   {new_fragments}")
     print(f"      -> Total Brain Size: {total_in_db} fragments")
 
-    if zero_stats.get("zero_skipped") and not lexical_only:
-        print(
-            f"\n[ERROR] Refused to write {zero_stats['zero_skipped']} zero-vector fragment(s): "
-            "the embedding provider is offline.",
-            file=sys.stderr,
-        )
-        print(
-            "        Start your embedding provider and re-run './aim index', "
-            "or pass --allow-lexical-only for FTS-only indexing.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
 
 def index_file(
     backend,
@@ -279,6 +365,8 @@ def index_file(
     existing_vectors=None,
     allow_lexical_only=False,
     stats=None,
+    embed_model=None,
+    models_config=None,
 ):
     filename = os.path.basename(file_path)
     try:
@@ -295,6 +383,7 @@ def index_file(
     print(f"  -> {rel_key} ({fsize / 1024:.1f} KB)")
     if existing_vectors is None:
         existing_vectors = _load_existing_vector_map(backend)
+    active_model = embed_model or get_active_embed_model_id(models_config)
 
     try:
         with open(file_path, "r", errors="ignore", encoding="utf-8") as f:
@@ -303,27 +392,30 @@ def index_file(
         chunks = chunk_text(content)
         now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         fragments = []
+        file_zero_skipped = 0
         for i, chunk in enumerate(chunks):
             chunk_sha = hashlib.sha256(chunk.encode("utf-8")).hexdigest()
-            cached_vec = existing_vectors.get((session_id, chunk_sha)) or existing_vectors.get((session_id, chunk))
+            cached_vec = existing_vectors.get((session_id, chunk_sha, active_model)) or existing_vectors.get(
+                (session_id, chunk, active_model)
+            )
             if _is_nonzero_vector(cached_vec):
                 vec = cached_vec
             elif use_embeddings:
-                vec = get_embedding(chunk)
+                vec = _call_get_embedding(chunk, models_config=models_config)
             else:
                 vec = None
 
-            # Issue #156: never persist zero-vector fragments. Offline runs that
-            # would have written [0.0]*768 now skip the chunk and fail loudly,
-            # unless the caller explicitly opts into lexical-only indexing.
+            # Issue #156 / #195: never persist zero-vector fragments or partially overwrite files.
             if not _is_nonzero_vector(vec):
                 if allow_lexical_only:
                     vec = [0.0] * 768
                 else:
+                    file_zero_skipped += 1
                     if stats is not None:
                         stats["zero_skipped"] = stats.get("zero_skipped", 0) + 1
                     continue
 
+            recorded_model = active_model if _is_nonzero_vector(vec) else "lexical:zero"
             fragments.append({
                 "session_id": session_id,
                 "type": frag_type,
@@ -336,11 +428,16 @@ def index_file(
                         "chunk": i,
                         "total": len(chunks),
                         "sha256": chunk_sha,
+                        "embed_model": recorded_model,
+                        "embed_dim": 768,
                     }
                 ),
                 "source_db": rel_key,
                 "vector": [float(x) for x in vec],
             })
+
+        if file_zero_skipped > 0 and not allow_lexical_only:
+            return 0
 
         if fragments:
             if collector is not None:
@@ -371,9 +468,17 @@ if __name__ == "__main__":
         action="store_true",
         help="Allow FTS-only indexing with zero-vector fragments when embeddings are offline",
     )
+    parser.add_argument(
+        "--reembed",
+        "--rebuild",
+        dest="reembed",
+        action="store_true",
+        help="Force re-embedding all chunks and allow switching embedding models (#195, #157)",
+    )
     args = parser.parse_args()
     bootstrap_foundation(
         target_dir=args.dir,
         seed_default_lance=args.seed_default_lance,
         allow_lexical_only=args.allow_lexical_only,
+        reembed=args.reembed,
     )

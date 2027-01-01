@@ -22,7 +22,26 @@ PROVIDER_MODEL = _DEFAULT_PROVIDER_MODEL
 PROVIDER_ENDPOINT = _DEFAULT_PROVIDER_ENDPOINT
 
 
-def _resolve_active_embedding_settings():
+def _resolve_active_embedding_settings(models_config=None):
+    if isinstance(models_config, dict):
+        ptype = models_config.get('embedding_provider', 'local')
+        norm_type = (ptype or 'local').strip().lower()
+        if norm_type == 'ollama':
+            norm_type = 'local'
+        default_model = (
+            'gemini-embedding-001'
+            if norm_type == 'google'
+            else ('text-embedding-3-small' if norm_type == 'openai-compat' else 'nomic-embed-text')
+        )
+        default_ep = (
+            'https://api.openai.com/v1/embeddings'
+            if norm_type == 'openai-compat'
+            else 'http://127.0.0.1:11434/api/embeddings'
+        )
+        pmodel = models_config.get('embedding') or default_model
+        pendpoint = models_config.get('embedding_endpoint') or default_ep
+        return norm_type, pmodel, pendpoint
+
     models_cfg = CONFIG.get('models', {}) if isinstance(CONFIG, dict) else {}
     ptype = PROVIDER_TYPE if PROVIDER_TYPE != _DEFAULT_PROVIDER_TYPE else models_cfg.get('embedding_provider', PROVIDER_TYPE)
     pmodel = PROVIDER_MODEL if PROVIDER_MODEL != _DEFAULT_PROVIDER_MODEL else models_cfg.get('embedding', PROVIDER_MODEL)
@@ -35,6 +54,22 @@ def _resolve_active_embedding_settings():
     if norm_type == 'ollama':
         norm_type = 'local'
     return norm_type, pmodel, pendpoint
+
+
+def has_in_process_provider_override() -> bool:
+    """Return True if module-level PROVIDER_* variables were overridden in-process (e.g., unit tests)."""
+    return (
+        PROVIDER_TYPE != _DEFAULT_PROVIDER_TYPE
+        or PROVIDER_MODEL != _DEFAULT_PROVIDER_MODEL
+        or PROVIDER_ENDPOINT != _DEFAULT_PROVIDER_ENDPOINT
+    )
+
+
+def get_active_embed_model_id(models_config=None) -> str:
+    """Return canonical `provider:model` identifier for vector cache & table metadata (#195, #157)."""
+    ptype, pmodel, _ = _resolve_active_embedding_settings(models_config=models_config)
+    effective_model = pmodel or ("gemini-embedding-001" if ptype == "google" else "nomic-embed-text")
+    return f"{ptype}:{effective_model}"
 
 
 def _validate_and_normalize_vector(vec, model_label: str, *, l2_normalize: bool = False):
@@ -110,7 +145,7 @@ def summarize_massive_turn(text, model_name="qwen3.5:4b"):
     return text[:300] + " ... [MASSIVE TEXT OMITTED] ... " + text[-300:]
 
 
-def get_embedding(text, task_type='RETRIEVAL_DOCUMENT'):
+def get_embedding(text, task_type='RETRIEVAL_DOCUMENT', models_config=None):
     """
     Unified entry point for 768-dim embeddings. Supports:
     - google: Gemini Embedding API (with output_dimensionality=768 + L2 normalization)
@@ -120,7 +155,9 @@ def get_embedding(text, task_type='RETRIEVAL_DOCUMENT'):
     if not text:
         return None
 
-    provider_type, provider_model, provider_endpoint = _resolve_active_embedding_settings()
+    provider_type, provider_model, provider_endpoint = _resolve_active_embedding_settings(
+        models_config=models_config
+    )
 
     # 1. GOOGLE PROVIDER
     if provider_type == 'google':
