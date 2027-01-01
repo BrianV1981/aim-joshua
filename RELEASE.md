@@ -3,10 +3,10 @@
 ## Single Source of Truth (All 5 CI-Enforced Version Locations)
 Every SemVer release tag (`vX.Y.Z`) must keep all five version-stamped locations in lockstep:
 
-1. `/VERSION` — prefixed form, e.g. `v1.9.1`
+1. `/VERSION` — prefixed form, e.g. `v1.10.0`
 2. `/joshua_os/VERSION` — same prefixed value (`tests/test_cli.py` enforces root ↔ engine parity)
-3. `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.9.1` (`tests/test_packaging.py` & `.github/workflows/release.yml` enforce parity)
-4. `/joshua_os/joshua_os_docs/SCRIPT_MAP.md` (title line) & `/joshua_os/joshua_os_docs/*.md` manual version stamps — prefixed `v1.9.1` (`tests/test_docs_sync.py` enforces parity)
+3. `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.10.0` (`tests/test_packaging.py` & `.github/workflows/release.yml` enforce parity)
+4. `/joshua_os/joshua_os_docs/SCRIPT_MAP.md` (title line) & `/joshua_os/joshua_os_docs/*.md` manual version stamps — prefixed `v1.10.0` (`tests/test_docs_sync.py` enforces parity)
 5. `/CHANGELOG.md` — section header `## [vX.Y.Z] - YYYY-MM-DD` (`tests/test_cli.py::test_semver_ga_posture` enforces parity)
 
 Whenever `AGENTS.md` or any file under `joshua_os/joshua_os_docs/` changes, you **must** also re-bake `/joshua_os/assets/default_lance` before committing (`tests/test_docs_sync.py::test_default_lance_seed_synced_with_agents_and_manuals` enforces seed parity):
@@ -21,7 +21,7 @@ Semantic Versioning `MAJOR.MINOR.PATCH`:
 - **MINOR** — backward-compatible features.
 - **PATCH** — backward-compatible fixes.
 
-Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the active SemVer GA lineage is `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0` → **`v1.9.0`** (Apache-2.0 + `NOTICE`, published live on PyPI).
+Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the active SemVer GA lineage is `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0` → `v1.9.0` → `v1.9.1` → **`v1.10.0`** (Apache-2.0 + `NOTICE`, published live on PyPI).
 
 **Why `v1.8.0` leaped from `v1.2.1`:** the inaugural public PyPI release intentionally stepped above legacy pre-reset tags (`v1.4.0`–`v1.7.0`) as a **MINOR** (backward-compatible) release, recorded in `CHANGELOG.md`. Do not reuse or lower a published version.
 

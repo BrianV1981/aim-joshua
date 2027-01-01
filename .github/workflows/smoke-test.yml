@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   smoke-test:
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
     strategy:

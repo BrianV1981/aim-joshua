@@ -59,6 +59,7 @@ jobs:
         run: |
           python -m venv /tmp/release-verify-venv
           /tmp/release-verify-venv/bin/python -m pip install --upgrade pip
+          /tmp/release-verify-venv/bin/python -m pip install -r joshua_os/requirements.lock
           /tmp/release-verify-venv/bin/python -m pip install -r joshua_os/requirements-dev.txt
           /tmp/release-verify-venv/bin/python -m pip install --no-deps dist/*.whl
           /tmp/release-verify-venv/bin/aim --help

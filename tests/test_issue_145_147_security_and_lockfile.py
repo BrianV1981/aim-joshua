@@ -97,7 +97,7 @@ def test_lockfile_wired_into_venv_builders_ci_and_dependabot(tmp_path, monkeypat
 
     assert "requirements.lock" in aim_engine._PAYLOAD_FILES
     req_dev = (REPO_ROOT / "joshua_os" / "requirements-dev.txt").read_text(encoding="utf-8")
-    assert "-r requirements.lock" in req_dev
+    assert "-r requirements.txt" in req_dev  # Dependabot evaluates *.txt references natively
     setup_sh = (REPO_ROOT / "joshua_os" / "setup.sh").read_text(encoding="utf-8")
     assert "requirements.lock" in setup_sh
     smoke_wf = (REPO_ROOT / ".github" / "workflows" / "smoke-test.yml").read_text(encoding="utf-8")
