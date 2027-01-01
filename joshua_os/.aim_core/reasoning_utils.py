@@ -68,6 +68,19 @@ def resolve_gemini_rest_model(model: str | None) -> str:
     return cleaned
 
 
+def _scrub_credential_error(err: object, secret: str | None = None) -> str:
+    msg = str(err)
+    if secret:
+        msg = msg.replace(secret, "[REDACTED_API_KEY]")
+    try:
+        from blackbox_vault import redact_secrets
+
+        msg = redact_secrets(msg)
+    except Exception:
+        pass
+    return msg
+
+
 def is_reasoning_error(response: str | None) -> bool:
     """Return True if `generate_reasoning()` returned none/empty or a provider error sentinel."""
     if response is None:
@@ -256,14 +269,17 @@ def execute_google(prompt, system_instruction, model, auth_type="API Key", timeo
         finally:
             cleanup_ephemeral_agy_sessions()
             
-    # Route 2: Standard REST API (For pure API Key users)
+    # Route 2: Standard REST API (For pure API Key users — key in x-goog-api-key header, never URL, #197)
     api_key = keyring.get_password("aim-system", "google-api-key")
     if not api_key: return f"Error: No Antigravity API Key found in vault. Run {os.path.basename(AIM_ROOT)} tui to configure."
 
     rest_model = resolve_gemini_rest_model(model)
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{rest_model}:generateContent?key={api_key}"
-    headers = {"Content-Type": "application/json"}
-    
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{rest_model}:generateContent"
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
+
     payload = {
         "system_instruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"parts": [{"text": prompt}]}]
@@ -273,10 +289,11 @@ def execute_google(prompt, system_instruction, model, auth_type="API Key", timeo
         resp.raise_for_status()
         return resp.json()['candidates'][0]['content']['parts'][0]['text']
     except requests.exceptions.HTTPError as e:
-        if e.response.status_code == 429:
+        if e.response is not None and e.response.status_code == 429:
             return "[ERROR: CAPACITY_LOCKOUT]"
-        return f"Google API Error: {e}"
-    except Exception as e: return f"Google API Error: {e}"
+        return f"Google API Error: {_scrub_credential_error(e, api_key)}"
+    except Exception as e:
+        return f"Google API Error: {_scrub_credential_error(e, api_key)}"
 
 def execute_openrouter(prompt, system_instruction, model):
     """Executes reasoning via OpenRouter."""
@@ -302,11 +319,12 @@ def execute_openrouter(prompt, system_instruction, model):
         if resp.status_code != 200:
             try:
                 err_msg = resp.json().get('error', {}).get('message', resp.text)
-                return f"OpenRouter Error ({resp.status_code}): {err_msg}"
-            except:
+                return f"OpenRouter Error ({resp.status_code}): {_scrub_credential_error(err_msg, api_key)}"
+            except Exception:
                 resp.raise_for_status()
         return resp.json()['choices'][0]['message']['content']
-    except Exception as e: return f"OpenRouter API Exception: {e}"
+    except Exception as e:
+        return f"OpenRouter API Exception: {_scrub_credential_error(e, api_key)}"
 
 def execute_anthropic(prompt, system_instruction, model):
     """Executes reasoning via Anthropic API."""
@@ -332,11 +350,12 @@ def execute_anthropic(prompt, system_instruction, model):
         if resp.status_code != 200:
             try:
                 err_msg = resp.json().get('error', {}).get('message', resp.text)
-                return f"Anthropic Error ({resp.status_code}): {err_msg}"
-            except:
+                return f"Anthropic Error ({resp.status_code}): {_scrub_credential_error(err_msg, api_key)}"
+            except Exception:
                 resp.raise_for_status()
         return resp.json()['content'][0]['text']
-    except Exception as e: return f"Anthropic API Exception: {e}"
+    except Exception as e:
+        return f"Anthropic API Exception: {_scrub_credential_error(e, api_key)}"
 
 def execute_ollama(prompt, system_instruction, model, endpoint, num_ctx=32768):
     """Executes reasoning via Local Ollama."""
@@ -355,7 +374,7 @@ def execute_ollama(prompt, system_instruction, model, endpoint, num_ctx=32768):
             try:
                 err_msg = resp.json().get('error', resp.text)
                 return f"Ollama Error ({resp.status_code}): {err_msg}"
-            except:
+            except Exception:
                 resp.raise_for_status()
         return resp.json().get('response', '')
     except Exception as e: return f"Ollama Error: {e}"
@@ -413,7 +432,8 @@ def execute_openai(prompt, system_instruction, model, endpoint):
         resp = requests.post(url, json=payload, headers=headers, timeout=60)
         resp.raise_for_status()
         return resp.json()['choices'][0]['message']['content']
-    except Exception as e: return f"OpenAI Error: {e}"
+    except Exception as e:
+        return f"OpenAI Error: {_scrub_credential_error(e, api_key)}"
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

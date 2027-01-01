@@ -17,11 +17,10 @@ def run_recall(query, limit=5):
     session contexts to answer the user's question directly.
     """
     db_path = os.path.join(OS_ROOT, "archive", "history.db")
-    if not os.path.exists(db_path):
-        try:
-            sync_vault_to_history(PROJECT_ROOT)
-        except Exception:
-            pass
+    try:
+        sync_vault_to_history(PROJECT_ROOT)
+    except Exception:
+        pass
 
     if not os.path.exists(db_path):
         print(f"Error: Database not found at {db_path}", file=sys.stderr)

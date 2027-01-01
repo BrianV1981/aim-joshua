@@ -16,11 +16,10 @@ def run_audit(n_sessions=5):
     a WEEKLY_SITREP.md report for the human operator.
     """
     db_path = os.path.join(OS_ROOT, "archive", "history.db")
-    if not os.path.exists(db_path):
-        try:
-            sync_vault_to_history(PROJECT_ROOT)
-        except Exception:
-            pass
+    try:
+        sync_vault_to_history(PROJECT_ROOT)
+    except Exception:
+        pass
 
     if not os.path.exists(db_path):
         print(f"Error: Database not found at {db_path}", file=sys.stderr)

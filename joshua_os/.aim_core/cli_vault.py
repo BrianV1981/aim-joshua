@@ -66,46 +66,71 @@ def _resolve_vessel_root(args) -> str:
     return os.path.abspath(os.path.expanduser(raw)) if raw else os.getcwd()
 
 
+def _validate_cli_session_id(raw_sid: str) -> str:
+    from blackbox_vault import validate_session_id
+
+    try:
+        return validate_session_id(raw_sid)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def cmd_vault(args):
-    """Operator forensic black box (audit/verify/seal). Non-agent critical path."""
+    """Operator forensic black box (audit/verify/seal/doctor/export-key). Non-agent critical path."""
     from blackbox_vault import (
         audit_vault,
-        verify_manifest,
-        vault_session,
+        export_blackbox_key,
         seal_for_reincarnate,
+        vault_session,
+        verify_manifest,
     )
 
     vessel = _resolve_vessel_root(args)
     sub = getattr(args, "vault_command", None)
     force = bool(getattr(args, "force", False))
     if sub == "audit":
-        plain = audit_vault(args.session_id, vessel_root=vessel)
+        sid = _validate_cli_session_id(args.session_id)
+        plain = audit_vault(sid, vessel_root=vessel)
         sys.exit(0 if plain is not None else 1)
     elif sub == "verify":
+        sid = _validate_cli_session_id(args.session_id)
         ok = verify_manifest(
-            args.session_id, vessel_root=vessel, live_path=getattr(args, "live", None)
+            sid, vessel_root=vessel, live_path=getattr(args, "live", None)
         )
         sys.exit(0 if ok else 1)
     elif sub == "seal":
+        explicit_sid = getattr(args, "session_id", None)
+        if explicit_sid is not None:
+            explicit_sid = _validate_cli_session_id(explicit_sid)
         if getattr(args, "path", None):
             ok = vault_session(
                 args.path,
-                session_id=getattr(args, "session_id", None),
+                session_id=explicit_sid,
                 vessel_root=vessel,
                 reason="reincarnate",
                 force=force,
             )
         else:
             ok = seal_for_reincarnate(
-                vessel, session_id=getattr(args, "session_id", None), force=force
+                vessel, session_id=explicit_sid, force=force
             )
         sys.exit(0 if ok else 1)
+    elif sub == "export-key":
+        out_path = getattr(args, "out", None)
+        try:
+            target, src = export_blackbox_key(out_path, vessel_root=vessel)
+            print(f"[SUCCESS] Exported Blackbox key ({src.split(':')[0]}) to {target}")
+            sys.exit(0)
+        except Exception as exc:
+            print(f"ERROR: Failed to export Blackbox key: {exc}", file=sys.stderr)
+            sys.exit(1)
     elif sub == "doctor":
         from aim_vault import vault_doctor
         vault_doctor()
         sys.exit(0)
     else:
-        print("Usage: aim vault {audit|verify|seal|doctor} ...", file=sys.stderr)
+        print("Usage: aim vault {audit|verify|seal|export-key|doctor} ...", file=sys.stderr)
         sys.exit(2)
 
 
@@ -113,7 +138,7 @@ def cmd_agy_blackbox(args):
     from blackbox_vault import vault_session
     from config_utils import find_agy_transcript
 
-    sid = args.session_id
+    sid = _validate_cli_session_id(args.session_id)
     force = bool(getattr(args, "force", False))
     vessel_root = _resolve_vessel_root(args)
     agy_log, probed_paths = find_agy_transcript(sid)
@@ -134,12 +159,23 @@ def cmd_agy_blackbox(args):
 
 
 def cmd_grok_blackbox(args):
-    from blackbox_vault import seal_for_reincarnate
+    from blackbox_vault import vault_session
+    from config_utils import find_grok_transcript
 
-    sid = args.session_id
+    sid = _validate_cli_session_id(args.session_id)
     force = bool(getattr(args, "force", False))
     vessel_root = _resolve_vessel_root(args)
-    if seal_for_reincarnate(vessel_root, session_id=sid, force=force):
+    grok_log, probed_paths = find_grok_transcript(sid)
+    if not grok_log:
+        print(
+            f"ERROR: Grok transcript not found for {sid} (searched: {', '.join(probed_paths)})",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if vault_session(
+        grok_log, session_id=sid, vessel_root=vessel_root, reason="reincarnate", force=force
+    ):
         print(f"Sealed Grok session {sid} into blackbox.")
     else:
         print(f"ERROR: Failed to seal Grok session {sid}.", file=sys.stderr)
@@ -147,12 +183,23 @@ def cmd_grok_blackbox(args):
 
 
 def cmd_codex_blackbox(args):
-    from blackbox_vault import seal_for_reincarnate
+    from blackbox_vault import vault_session
+    from config_utils import find_codex_transcript
 
-    sid = args.session_id
+    sid = _validate_cli_session_id(args.session_id)
     force = bool(getattr(args, "force", False))
     vessel_root = _resolve_vessel_root(args)
-    if seal_for_reincarnate(vessel_root, session_id=sid, force=force):
+    codex_log, probed_paths = find_codex_transcript(sid)
+    if not codex_log:
+        print(
+            f"ERROR: Codex transcript not found for {sid} (searched: {', '.join(probed_paths)})",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if vault_session(
+        codex_log, session_id=sid, vessel_root=vessel_root, reason="reincarnate", force=force
+    ):
         print(f"Sealed Codex session {sid} into blackbox.")
     else:
         print(f"ERROR: Failed to seal Codex session {sid}.", file=sys.stderr)
@@ -178,7 +225,7 @@ def _resolve_opencode_db(vessel_root: str | None = None) -> tuple[str | None, li
 def cmd_opencode_blackbox(args):
     from blackbox_vault import vault_session
 
-    sid = args.session_id
+    sid = _validate_cli_session_id(args.session_id)
     force = bool(getattr(args, "force", False))
     vessel_root = _resolve_vessel_root(args)
     db_path, probed = _resolve_opencode_db(vessel_root=vessel_root)
@@ -190,7 +237,6 @@ def cmd_opencode_blackbox(args):
         sys.exit(1)
 
     conn = None
-    tmp_path = None
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
         conn.row_factory = sqlite3.Row
@@ -255,17 +301,14 @@ def cmd_opencode_blackbox(args):
             )
             sys.exit(1)
 
-        fd, tmp_path = tempfile.mkstemp(prefix="aim_oc_", suffix="_transcript.jsonl")
-        with os.fdopen(fd, "w", encoding="utf-8") as tmp_f:
-            for obj in records:
-                tmp_f.write(json.dumps(obj, ensure_ascii=False) + "\n")
-        try:
-            os.chmod(tmp_path, 0o600)
-        except OSError:
-            pass
-
+        payload_bytes = "".join(json.dumps(obj, ensure_ascii=False) + "\n" for obj in records).encode("utf-8")
         if vault_session(
-            tmp_path, session_id=sid, vessel_root=vessel_root, reason="reincarnate", force=force
+            f"opencode://{db_path}#{sid}",
+            session_id=sid,
+            vessel_root=vessel_root,
+            reason="reincarnate",
+            force=force,
+            raw_bytes=payload_bytes,
         ):
             print(f"Sealed OpenCode session {sid} into blackbox.")
         else:
@@ -281,9 +324,4 @@ def cmd_opencode_blackbox(args):
             try:
                 conn.close()
             except Exception:
-                pass
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:
                 pass

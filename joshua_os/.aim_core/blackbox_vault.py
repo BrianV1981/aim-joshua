@@ -14,10 +14,14 @@ Contract (issue #12):
 """
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -36,6 +40,135 @@ SERVICE = "aim-system"
 ACCOUNT = "blackbox-key"
 DEFAULT_HOST_KEY = Path.home() / ".aim" / "blackbox.key"
 MANIFEST_NAME = "manifest.jsonl"
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+_SECRET_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+        "[REDACTED_PRIVATE_KEY]",
+    ),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[REDACTED_GOOGLE_KEY]"),
+    (re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b"), "[REDACTED_SLACK_TOKEN]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    (
+        re.compile(r"(?i)(\b(?:Authorization\s*[:=]\s*)?Bearer\s+)([A-Za-z0-9._~+/=-]{16,})"),
+        r"\1[REDACTED_BEARER_TOKEN]",
+    ),
+    (
+        re.compile(r"(?i)(\b(?:x-goog-api-key|x-api-key)\s*[:=]\s*['\"]?)([A-Za-z0-9._-]{12,})"),
+        r"\1[REDACTED_API_KEY]",
+    ),
+    (
+        re.compile(r"(?i)([?&](?:key|api_key|apikey|access_token|token)=)([A-Za-z0-9._~%-]{12,})"),
+        r"\1[REDACTED_KEY]",
+    ),
+    (
+        re.compile(r"(--(?:value|api-key|apikey|token|password|secret)(?:\s+|=))(?:'[^']*'|\"[^\"]*\"|\S+)"),
+        r"\1[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(
+            r"\b([A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|AUTH_TOKEN|PRIVATE_KEY|GH_TOKEN|GITHUB_TOKEN)\s*=\s*)"
+            r"(?:'[^']*'|\"[^\"]*\"|[^\s;'\"]+)"
+        ),
+        r"\1[REDACTED_SECRET]",
+    ),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Scrub credential patterns before persisting cleartext Flight Records or history.db rows (#197)."""
+    if not text:
+        return ""
+    scrubbed = str(text)
+    for pattern, repl in _SECRET_REDACTION_PATTERNS:
+        scrubbed = pattern.sub(repl, scrubbed)
+    return scrubbed
+
+
+def validate_session_id(session_id: str | None) -> str:
+    """Strictly validate `session_id` to prevent path traversal (`../`) and glob injection (#197)."""
+    if not session_id or not isinstance(session_id, str):
+        raise ValueError(f"Invalid session_id: {session_id!r}")
+    cleaned = session_id.strip()
+    if not cleaned or ".." in cleaned or "/" in cleaned or "\\" in cleaned or not _SESSION_ID_RE.match(cleaned):
+        raise ValueError(f"Invalid session_id: {session_id!r}")
+    return cleaned
+
+
+def _ensure_direct_child(target: Path, parent: Path) -> Path:
+    parent_resolved = parent.resolve()
+    target_resolved = target.resolve()
+    if target_resolved.parent != parent_resolved:
+        raise ValueError(f"Refusing path outside {parent_resolved}: {target_resolved}")
+    return target
+
+
+def _resolve_windows_user_trustee() -> str:
+    domain = os.environ.get("USERDOMAIN", "").strip()
+    user = os.environ.get("USERNAME", "").strip()
+    if domain and user:
+        return f"{domain}\\{user}"
+    return user
+
+
+def _apply_windows_user_acl(target_path: Path | str, *, is_dir: bool = False, runner=subprocess.run) -> bool:
+    """Restrict NTFS ACLs on sensitive vault/history files to SYSTEM, Administrators, and current user (#197)."""
+    trustee = _resolve_windows_user_trustee()
+    if not trustee:
+        return False
+    perm = "(OI)(CI)F" if is_dir else "F"
+    cmd = [
+        "icacls",
+        str(target_path),
+        "/inheritance:r",
+        "/grant:r",
+        f"*S-1-5-18:{perm}",
+        f"*S-1-5-32-544:{perm}",
+        f"{trustee}:{perm}",
+    ]
+    try:
+        res = runner(cmd, capture_output=True, text=True, timeout=15, check=False)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def harden_sensitive_path(target_path: Path | str, *, is_dir: bool = False) -> bool:
+    """Enforce 0700/0600 on POSIX and user-only NTFS icacls on Windows (#197)."""
+    p = Path(target_path)
+    if not p.exists():
+        return False
+    ok = True
+    try:
+        os.chmod(p, 0o700 if is_dir else 0o600)
+    except OSError:
+        ok = False
+    if os.name == "nt":
+        ok = _apply_windows_user_acl(p, is_dir=is_dir) and ok
+    return ok
+
+
+def _write_private_text_atomic(dest_path: Path, content: str) -> None:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    harden_sensitive_path(dest_path.parent, is_dir=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".hist_", suffix=".tmp", dir=str(dest_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        harden_sensitive_path(tmp_path, is_dir=False)
+        os.replace(tmp_path, str(dest_path))
+        harden_sensitive_path(dest_path, is_dir=False)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def _log(msg: str) -> None:
@@ -127,22 +260,44 @@ def get_or_create_key(
 
     key_file.parent.mkdir(parents=True, exist_ok=True)
     if key_file.is_file():
+        harden_sensitive_path(key_file, is_dir=False)
         raw = key_file.read_bytes().strip()
         if raw:
             return raw, f"file:{key_file}"
     key = Fernet.generate_key()
-    # write 0600
+    # write 0600 + Windows user-only NTFS ACL (#197)
     fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, key)
     finally:
         os.close(fd)
-    try:
-        os.chmod(key_file, 0o600)
-    except OSError:
-        pass
+    harden_sensitive_path(key_file, is_dir=False)
     _log(f"[VAULT] created file key at {key_file} (mode 0600)")
     return key, f"file-created:{key_file}"
+
+
+def export_blackbox_key(
+    dest_path: Optional[str | Path] = None,
+    *,
+    vessel_root: Optional[str | Path] = None,
+) -> Tuple[Path, str]:
+    """Export the active Blackbox key (from OS keyring or file) into a protected 0600/ACL backup file (#197)."""
+    vroot = Path(vessel_root) if vessel_root else find_vessel_root()
+    settings = _load_settings(vroot)
+    target = (
+        Path(dest_path).expanduser()
+        if dest_path
+        else (Path(settings["blackbox_key_path"]).expanduser() if settings.get("blackbox_key_path") else DEFAULT_HOST_KEY)
+    )
+    key_bytes, key_src = get_or_create_key(vroot, key_path_override=settings.get("blackbox_key_path"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, key_bytes)
+    finally:
+        os.close(fd)
+    harden_sensitive_path(target, is_dir=False)
+    return target, key_src
 
 
 def get_candidate_keys(
@@ -246,8 +401,15 @@ def _lookup_conversation_title(session_id: str) -> str:
     return ""
 
 
+def _harden_history_db_files(db_path: Path) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        cand = Path(f"{db_path}{suffix}")
+        if cand.is_file():
+            harden_sensitive_path(cand, is_dir=False)
+
+
 def connect_history_db(db_path: Path | str, *, readonly: bool = False):
-    """Open history.db with WAL mode and a 5s busy timeout for safe concurrent access."""
+    """Open history.db with WAL mode, 5s busy timeout, and 0600/NTFS user-only ACLs (#197)."""
     import sqlite3
 
     p = Path(db_path)
@@ -256,9 +418,14 @@ def connect_history_db(db_path: Path | str, *, readonly: bool = False):
         conn.execute("PRAGMA busy_timeout=5000;")
         return conn
     p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists():
+        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
+    harden_sensitive_path(p, is_dir=False)
     conn = sqlite3.connect(str(p), timeout=5.0)
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")
+    _harden_history_db_files(p)
     return conn
 
 
@@ -267,44 +434,37 @@ def index_session_to_history(
     session_id: str,
     vessel_root: Path,
     sealed_at: Optional[str] = None,
+    source_hint: str = "",
 ) -> bool:
     """
-    Render raw session transcript bytes into a clean Markdown Flight Record in
-    <os_dir>/archive/history/ and index into <os_dir>/archive/history.db (history + history_fts).
+    Render raw session transcript bytes in-memory (zero /tmp files), redact secrets,
+    write a 0600/ACL-protected Markdown Flight Record in `<os_dir>/archive/history/`,
+    and index into `<os_dir>/archive/history.db` (`history` + `history_fts`) (#197).
     """
-    if not raw_bytes or session_id.startswith("hermetic-"):
+    if not raw_bytes:
         return False
     try:
-        import tempfile
-
+        sid = validate_session_id(session_id)
+    except ValueError as e:
+        _log(f"[VAULT] ERROR history index rejected invalid session_id: {e}")
+        return False
+    if sid.startswith("hermetic-"):
+        return False
+    try:
         here = Path(__file__).resolve().parent
         if str(here) not in sys.path:
             sys.path.insert(0, str(here))
         from extract_signal import (
             conversational_turn_count,
-            extract_signal,
+            extract_signal_from_bytes,
             skeleton_to_markdown,
         )
 
-        fd, tmp_path = tempfile.mkstemp(prefix="aim_bb_", suffix="_transcript.jsonl")
-        try:
-            with os.fdopen(fd, "wb") as tmp_f:
-                tmp_f.write(raw_bytes)
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
-            skeleton = extract_signal(tmp_path)
-            turns = conversational_turn_count(skeleton)
-            md_content = skeleton_to_markdown(skeleton, session_id)
-        finally:
-            if os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
+        skeleton = extract_signal_from_bytes(raw_bytes, source_hint=source_hint)
+        turns = conversational_turn_count(skeleton)
+        md_content = redact_secrets(skeleton_to_markdown(skeleton, sid))
 
-        title = _lookup_conversation_title(session_id)
+        title = _lookup_conversation_title(sid)
         if not title and isinstance(skeleton, list):
             for turn in skeleton:
                 if isinstance(turn, dict) and (turn.get("role") or "").lower() == "user":
@@ -312,18 +472,24 @@ def index_session_to_history(
                     if first_line:
                         title = first_line[0].lstrip("#> ").strip()[:80]
                         break
+        title = redact_secrets(title)[:120]
 
         ts_iso = sealed_at or datetime.now(timezone.utc).isoformat()
         date_prefix = ts_iso[:10] if len(ts_iso) >= 10 else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_prefix):
+            date_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         os_dir = _resolve_os_dir(vessel_root)
         hist_dir = os_dir / "archive" / "history"
         hist_dir.mkdir(parents=True, exist_ok=True)
+        harden_sensitive_path(hist_dir, is_dir=True)
 
-        # Write or update markdown flight record
-        existing_md = list(hist_dir.glob(f"*_{session_id}.md"))
-        md_path = existing_md[0] if existing_md else (hist_dir / f"{date_prefix}_{session_id}.md")
-        md_path.write_text(md_content, encoding="utf-8")
+        # Safe glob.escape lookup + parent boundary check (#197)
+        existing_md = [
+            p for p in hist_dir.glob(f"*_{glob.escape(sid)}.md") if p.resolve().parent == hist_dir.resolve()
+        ]
+        md_path = existing_md[0] if existing_md else _ensure_direct_child(hist_dir / f"{date_prefix}_{sid}.md", hist_dir)
+        _write_private_text_atomic(md_path, md_content)
 
         db_path = os_dir / "archive" / "history.db"
         conn = connect_history_db(db_path)
@@ -339,7 +505,6 @@ def index_session_to_history(
                 )
                 """
             )
-            # Ensure turn_count and title columns exist on legacy DBs
             cols = {r[1] for r in conn.execute("PRAGMA table_info(history)").fetchall()}
             if "turn_count" not in cols:
                 conn.execute("ALTER TABLE history ADD COLUMN turn_count INTEGER DEFAULT 0")
@@ -365,16 +530,33 @@ def index_session_to_history(
                     turn_count = excluded.turn_count,
                     title = CASE WHEN excluded.title != '' THEN excluded.title ELSE history.title END
                 """,
-                (session_id, ts_iso, md_content, turns, title),
+                (sid, ts_iso, md_content, turns, title),
             )
-            conn.execute("DELETE FROM history_fts WHERE session_id = ?", (session_id,))
+            row_info = conn.execute("SELECT rowid FROM history WHERE session_id = ?", (sid,)).fetchone()
+            hist_rowid = int(row_info[0]) if row_info else None
+
+            # Indexed O(log N) FTS5 cleanup by rowid + inverted-index MATCH (avoids full-table scan, #197)
+            if hist_rowid is not None:
+                conn.execute("DELETE FROM history_fts WHERE rowid = ?", (hist_rowid,))
+            fts_sid_expr = 'session_id : "' + sid.replace('"', '""') + '"'
             conn.execute(
-                "INSERT INTO history_fts (session_id, timestamp, content) VALUES (?, ?, ?)",
-                (session_id, ts_iso, md_content),
+                "DELETE FROM history_fts WHERE rowid IN (SELECT rowid FROM history_fts WHERE history_fts MATCH ?)",
+                (fts_sid_expr,),
             )
+            if hist_rowid is not None:
+                conn.execute(
+                    "INSERT INTO history_fts (rowid, session_id, timestamp, content) VALUES (?, ?, ?, ?)",
+                    (hist_rowid, sid, ts_iso, md_content),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO history_fts (session_id, timestamp, content) VALUES (?, ?, ?)",
+                    (sid, ts_iso, md_content),
+                )
             conn.commit()
         finally:
             conn.close()
+        _harden_history_db_files(db_path)
         return True
     except Exception as e:
         _log(f"[VAULT] WARN history index skipped for {session_id}: {e}")
@@ -387,9 +569,14 @@ def _sha256(data: bytes) -> str:
 
 def _append_manifest(box: Path, entry: Dict[str, Any]) -> None:
     box.mkdir(parents=True, exist_ok=True)
+    harden_sensitive_path(box, is_dir=True)
     man = box / MANIFEST_NAME
+    if not man.exists():
+        fd = os.open(str(man), os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
     with man.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    harden_sensitive_path(man, is_dir=False)
 
 
 def vault_session(
@@ -399,13 +586,13 @@ def vault_session(
     vessel_root: Optional[str] = None,
     reason: str = "reincarnate",
     force: bool = False,
+    raw_bytes: Optional[bytes] = None,
 ) -> bool:
     """
     Encrypt raw session bytes into the vessel black box.
     Always non-fatal: returns False on skip/failure.
     """
     try:
-        # Allowed seal reasons: reincarnate (legacy live path) + cron (nightly vNext)
         allowed = {"reincarnate", "cron", "handoff_vnext"}
         if reason not in allowed:
             _log(f"[VAULT] skip reason={reason!r} (allowed={sorted(allowed)})")
@@ -416,7 +603,6 @@ def vault_session(
         if settings.get("blackbox_enabled") is False:
             _log("[VAULT] skip blackbox_enabled=false")
             return False
-        # Legacy flag: when true, only reincarnate — unless AIM_BLACKBOX_ALLOW_CRON=1
         allow_cron = os.environ.get("AIM_BLACKBOX_ALLOW_CRON", "1") not in (
             "0",
             "false",
@@ -431,32 +617,40 @@ def vault_session(
                 _log("[VAULT] skip not reincarnate (and cron not allowed)")
                 return False
 
-        if not source_path or not os.path.isfile(source_path):
+        if raw_bytes is None and (not source_path or not os.path.isfile(source_path)):
             _log(f"[VAULT] WARN skip: source missing {source_path!r}")
             return False
 
-        sid = session_id
-        if not sid:
+        if session_id is not None:
+            try:
+                sid = validate_session_id(session_id)
+            except ValueError as e:
+                _log(f"[VAULT] ERROR invalid session_id: {e}")
+                return False
+        else:
             base = os.path.basename(source_path)
             if base in ("chat_history.jsonl", "updates.jsonl", "transcript.jsonl"):
                 sid = os.path.basename(os.path.dirname(source_path))
             else:
                 sid = base.replace(".jsonl", "").replace(".json", "")
-        # never store under useless basenames
-        if sid in ("chat_history", "updates", "transcript", "history"):
-            sid = os.path.basename(os.path.dirname(source_path))
+            if sid in ("chat_history", "updates", "transcript", "history"):
+                sid = os.path.basename(os.path.dirname(source_path))
+            try:
+                sid = validate_session_id(sid)
+            except ValueError as e:
+                _log(f"[VAULT] ERROR invalid session_id: {e}")
+                return False
 
         box = blackbox_dir(str(root))
         box.mkdir(parents=True, exist_ok=True)
-        # hide from casual listing if possible
-        try:
-            os.chmod(box, 0o700)
-        except OSError:
-            pass
+        harden_sensitive_path(box, is_dir=True)
 
-        vault_path = box / f"{sid}.enc"
-        raw = Path(source_path).read_bytes()
+        vault_path = _ensure_direct_child(box / f"{sid}.enc", box)
+        raw = raw_bytes if raw_bytes is not None else Path(source_path).read_bytes()
         digest = _sha256(raw)
+        resolved_source_label = (
+            source_path if (raw_bytes is not None and "://" in str(source_path)) else str(Path(source_path).resolve())
+        )
 
         # Inspect manifest for idempotency and shrink-overwrite protection
         man = box / MANIFEST_NAME
@@ -471,7 +665,13 @@ def vault_session(
                 if prev.get("session_id") != sid:
                     continue
                 if prev.get("sha256_plaintext") == digest and vault_path.is_file():
-                    index_session_to_history(raw, sid, root, sealed_at=prev.get("sealed_at"))
+                    index_session_to_history(
+                        raw,
+                        sid,
+                        root,
+                        sealed_at=prev.get("sealed_at"),
+                        source_hint=source_path or "",
+                    )
                     _log(f"[VAULT] already sealed session={sid} sha256={digest[:12]}…")
                     return True
                 try:
@@ -499,26 +699,20 @@ def vault_session(
         if vault_path.is_file() and prev_last_digest and prev_last_digest != digest:
             snap_dir = box / "snapshots"
             snap_dir.mkdir(parents=True, exist_ok=True)
-            snap_path = snap_dir / f"{sid}.{prev_last_digest[:12]}.enc"
+            harden_sensitive_path(snap_dir, is_dir=True)
+            snap_path = _ensure_direct_child(snap_dir / f"{sid}.{prev_last_digest[:12]}.enc", snap_dir)
             if not snap_path.exists():
                 snap_path.write_bytes(vault_path.read_bytes())
-                try:
-                    os.chmod(snap_path, 0o600)
-                except OSError:
-                    pass
+                harden_sensitive_path(snap_path, is_dir=False)
             archived_snapshot = str(snap_path)
-
-        import tempfile
 
         fd_enc, tmp_enc = tempfile.mkstemp(prefix=f".{sid}_", suffix=".enc.tmp", dir=str(box))
         try:
             with os.fdopen(fd_enc, "wb") as enc_f:
                 enc_f.write(encrypted)
-            try:
-                os.chmod(tmp_enc, 0o600)
-            except OSError:
-                pass
+            harden_sensitive_path(tmp_enc, is_dir=False)
             os.replace(tmp_enc, str(vault_path))
+            harden_sensitive_path(vault_path, is_dir=False)
         finally:
             if os.path.exists(tmp_enc):
                 try:
@@ -528,7 +722,7 @@ def vault_session(
 
         entry = {
             "session_id": sid,
-            "source_path": str(Path(source_path).resolve()),
+            "source_path": resolved_source_label,
             "blob_path": str(vault_path),
             "sealed_at": datetime.now(timezone.utc).isoformat(),
             "sha256_plaintext": digest,
@@ -540,7 +734,13 @@ def vault_session(
         if archived_snapshot:
             entry["archived_blob_path"] = archived_snapshot
         _append_manifest(box, entry)
-        index_session_to_history(raw, sid, root, sealed_at=entry["sealed_at"])
+        index_session_to_history(
+            raw,
+            sid,
+            root,
+            sealed_at=entry["sealed_at"],
+            source_hint=source_path or "",
+        )
         _log(
             f"[VAULT] sealed session={sid} blob={vault_path.name} "
             f"sha256={digest[:16]}… key={entry['key_source']}"
@@ -559,11 +759,12 @@ def audit_vault(
 ) -> Optional[bytes]:
     """Operator decrypt. Tries all candidate keys (keyring + file key). Returns plaintext bytes or None."""
     try:
+        sid = validate_session_id(session_id)
         root = Path(vessel_root) if vessel_root else find_vessel_root()
         box = blackbox_dir(str(root))
-        vault_path = box / f"{session_id}.enc"
+        vault_path = _ensure_direct_child(box / f"{sid}.enc", box)
         if not vault_path.is_file():
-            _log(f"[VAULT] ERROR session {session_id} not in black box ({box})")
+            _log(f"[VAULT] ERROR session {sid} not in black box ({box})")
             return None
 
         preferred_source: Optional[str] = None
@@ -572,7 +773,7 @@ def audit_vault(
             for line in man.read_text(encoding="utf-8", errors="replace").splitlines():
                 try:
                     o = json.loads(line)
-                    if o.get("session_id") == session_id:
+                    if o.get("session_id") == sid:
                         preferred_source = o.get("key_source")
                 except Exception:
                     continue
@@ -604,8 +805,8 @@ def audit_vault(
 def sync_vault_to_history(vessel_root: Optional[str] = None) -> int:
     """
     Ensure every non-hermetic .enc blob in <vessel_root>/archive/.raw_jsonl_blackbox/
-    is decrypted and indexed into <os_dir>/archive/history/ and history.db.
-    Returns count of newly indexed sessions.
+    is decrypted, secret-redacted, and indexed into <os_dir>/archive/history/ and history.db.
+    Also refreshes sessions whose manifest `sealed_at` is newer than `history.timestamp` (#197).
     """
     root = Path(vessel_root) if vessel_root else find_vessel_root()
     box = blackbox_dir(str(root))
@@ -613,29 +814,34 @@ def sync_vault_to_history(vessel_root: Optional[str] = None) -> int:
         return 0
 
     sealed_dates: Dict[str, str] = {}
+    sealed_sources: Dict[str, str] = {}
     man = box / MANIFEST_NAME
     if man.is_file():
         for line in man.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 o = json.loads(line)
                 sid = o.get("session_id")
-                if sid and o.get("sealed_at"):
-                    sealed_dates[sid] = o["sealed_at"]
+                if sid:
+                    if o.get("sealed_at"):
+                        sealed_dates[sid] = str(o["sealed_at"])
+                    if o.get("source_path"):
+                        sealed_sources[sid] = str(o["source_path"])
             except Exception:
                 continue
 
     os_dir = _resolve_os_dir(root)
     db_path = os_dir / "archive" / "history.db"
-    existing_ids: set[str] = set()
+    existing_timestamps: Dict[str, str] = {}
     if db_path.is_file():
         conn = None
         try:
             conn = connect_history_db(db_path)
-            existing_ids = {
-                r[0] for r in conn.execute("SELECT session_id FROM history").fetchall()
+            existing_timestamps = {
+                str(r[0]): str(r[1] or "")
+                for r in conn.execute("SELECT session_id, timestamp FROM history").fetchall()
             }
         except Exception:
-            existing_ids = set()
+            existing_timestamps = {}
         finally:
             if conn is not None:
                 try:
@@ -646,7 +852,17 @@ def sync_vault_to_history(vessel_root: Optional[str] = None) -> int:
     indexed = 0
     for enc_file in sorted(box.glob("*.enc")):
         sid = enc_file.stem
-        if sid.startswith("hermetic-") or sid in existing_ids:
+        try:
+            sid = validate_session_id(sid)
+        except ValueError:
+            continue
+        if sid.startswith("hermetic-"):
+            continue
+        target_ts = sealed_dates.get(sid) or datetime.fromtimestamp(
+            enc_file.stat().st_mtime, tz=timezone.utc
+        ).isoformat()
+        prev_ts = existing_timestamps.get(sid)
+        if prev_ts is not None and prev_ts >= target_ts:
             continue
         plain = audit_vault(sid, vessel_root=str(root), to_stdout=False)
         if plain:
@@ -654,8 +870,8 @@ def sync_vault_to_history(vessel_root: Optional[str] = None) -> int:
                 plain,
                 sid,
                 root,
-                sealed_at=sealed_dates.get(sid)
-                or datetime.fromtimestamp(enc_file.stat().st_mtime, tz=timezone.utc).isoformat(),
+                sealed_at=target_ts,
+                source_hint=sealed_sources.get(sid, ""),
             ):
                 indexed += 1
     return indexed
@@ -668,6 +884,11 @@ def verify_manifest(
     live_path: Optional[str] = None,
 ) -> bool:
     """Compare sealed sha256 to live file (or re-decrypt blob)."""
+    try:
+        sid = validate_session_id(session_id)
+    except ValueError as e:
+        _log(f"[VAULT] ERROR invalid session_id: {e}")
+        return False
     root = Path(vessel_root) if vessel_root else find_vessel_root()
     box = blackbox_dir(str(root))
     man = box / MANIFEST_NAME
@@ -680,10 +901,10 @@ def verify_manifest(
             o = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if o.get("session_id") == session_id:
+        if o.get("session_id") == sid:
             entry = o  # last wins
     if not entry:
-        _log(f"[VAULT] no manifest entry for {session_id}")
+        _log(f"[VAULT] no manifest entry for {sid}")
         return False
     expected = entry.get("sha256_plaintext")
     path = live_path or entry.get("source_path")
@@ -691,54 +912,43 @@ def verify_manifest(
         actual = _sha256(Path(path).read_bytes())
         ok = actual == expected
         _log(
-            f"[VAULT] verify session={session_id} live_match={ok} "
+            f"[VAULT] verify session={sid} live_match={ok} "
             f"expected={expected[:16]}… actual={actual[:16]}…"
         )
         return ok
-    # fall back: decrypt blob and hash
-    plain = audit_vault(session_id, vessel_root=str(root), to_stdout=False)
+    plain = audit_vault(sid, vessel_root=str(root), to_stdout=False)
     if plain is None:
         return False
     actual = _sha256(plain)
     ok = actual == expected
-    _log(f"[VAULT] verify blob session={session_id} match={ok}")
+    _log(f"[VAULT] verify blob session={sid} match={ok}")
     return ok
 
 
 def _resolve_reincarnate_transcripts(
     workspace: str, session_id: Optional[str]
 ) -> Tuple[list, Optional[str]]:
-    """Return (paths, session_id_helper_name). Vessel-native fallbacks if no vessel_paths."""
-    paths: list = []
-    id_from_path = None
-    try:
-        from vessel_paths import (  # type: ignore
-            find_session_transcripts,
-            session_id_from_transcript_path,
-        )
+    """Resolve transcript path across AGY, Grok, OpenCode archive/raw, and Codex without cross-sealing (#197)."""
+    from config_utils import find_agy_transcript, find_codex_transcript, find_grok_transcript
 
-        paths = find_session_transcripts(
-            workspace,
-            explicit_session_id=session_id,
-            prefer="auto",
-            prefer_durable=True,
-        )
-        id_from_path = session_id_from_transcript_path
-    except Exception:
-        paths = []
+    sid: Optional[str] = None
+    if session_id is not None:
+        try:
+            sid = validate_session_id(session_id)
+        except ValueError as e:
+            _log(f"[VAULT] ERROR invalid session_id: {e}")
+            return [], None
 
-    if paths:
-        return paths, id_from_path
-
-    # AGY brain (AGY 2.0 ~/.gemini/antigravity + legacy ~/.gemini/antigravity-cli)
-    if session_id:
-        from config_utils import find_agy_transcript
-
-        found_agy, _ = find_agy_transcript(session_id)
+    if sid:
+        found_agy, _ = find_agy_transcript(sid)
         if found_agy:
-            return [found_agy], id_from_path
+            return [found_agy], None
 
-    # OpenCode archive/raw session-*.json
+        found_grok, _ = find_grok_transcript(sid)
+        if found_grok:
+            return [found_grok], None
+
+    # OpenCode archive/raw session-*.json (with explicit `else:` so explicit session_id NEVER falls through!)
     raw_dirs = [
         Path(workspace) / "archive" / "raw",
         Path(workspace) / "joshua_os" / "archive" / "raw",
@@ -746,27 +956,25 @@ def _resolve_reincarnate_transcripts(
     for raw in raw_dirs:
         if not raw.is_dir():
             continue
-        if session_id:
-            hits = sorted(raw.glob(f"*{session_id}*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-            if hits:
-                return [str(hits[0])], id_from_path
-        hits = sorted(raw.glob("session-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if hits:
-            return [str(hits[0])], id_from_path
-
-    # Codex rollouts by session id substring
-    if session_id:
-        codex_root = Path.home() / ".codex" / "sessions"
-        if codex_root.is_dir():
+        if sid:
             hits = sorted(
-                codex_root.rglob(f"*{session_id}*.jsonl"),
+                raw.glob(f"*{glob.escape(sid)}*.json"),
                 key=lambda p: p.stat().st_mtime,
                 reverse=True,
             )
             if hits:
-                return [str(hits[0])], id_from_path
+                return [str(hits[0])], None
+        else:
+            hits = sorted(raw.glob("session-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if hits:
+                return [str(hits[0])], None
 
-    return [], id_from_path
+    if sid:
+        found_codex, _ = find_codex_transcript(sid)
+        if found_codex:
+            return [found_codex], None
+
+    return [], None
 
 
 def seal_for_reincarnate(

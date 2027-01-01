@@ -1677,6 +1677,12 @@ def build_parser() -> argparse.ArgumentParser:
     vault_seal.add_argument("--path", default=None, help="Explicit raw transcript path")
     vault_seal.add_argument("--vessel", default=None)
     vault_seal.add_argument("--force", action="store_true", help="Allow overwriting a larger previously sealed blob")
+    vault_export = vault_sub.add_parser(
+        "export-key",
+        help="Export active Blackbox key to a protected 0600 / NTFS user-only backup file (#197)",
+    )
+    vault_export.add_argument("--out", default=None, help="Destination file path (default: ~/.aim/blackbox.key)")
+    vault_export.add_argument("--vessel", default=None, help="Vessel root (default: cwd)")
     vault_sub.add_parser("doctor", help="Run vault keyring and fallback key diagnostics")
 
     for bb_cmd, bb_help in (

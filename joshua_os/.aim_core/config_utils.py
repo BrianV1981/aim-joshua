@@ -1,10 +1,24 @@
 import copy
+import glob
 import importlib.metadata
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
+
+_VALID_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def is_valid_session_id(session_id: str | None) -> bool:
+    """Return True when session_id is a safe single-segment identifier without traversal or globs (#197)."""
+    if not session_id or not isinstance(session_id, str):
+        return False
+    s = session_id.strip()
+    if not s or ".." in s or "/" in s or "\\" in s:
+        return False
+    return bool(_VALID_SESSION_ID_RE.match(s))
 
 
 def _is_installed_package_dir(path: Path) -> bool:
@@ -116,13 +130,78 @@ def get_agy_brain_dirs(home_dir=None, existing_only=False):
 
 def find_agy_transcript(session_id, home_dir=None):
     """Locate transcript.jsonl for session_id across AGY 2.0 and legacy CLI roots. Returns (found_path_or_None, probed_paths)."""
+    if not is_valid_session_id(session_id):
+        return None, []
+    sid = session_id.strip()
     probed = []
     for brain_dir in get_agy_brain_dirs(home_dir=home_dir):
-        cand = os.path.join(brain_dir, session_id, ".system_generated", "logs", "transcript.jsonl")
+        cand = os.path.join(brain_dir, sid, ".system_generated", "logs", "transcript.jsonl")
         probed.append(cand)
         if os.path.isfile(cand):
             return cand, probed
     return None, probed
+
+
+def find_grok_transcript(session_id, home_dir=None):
+    """Locate Grok session transcript (`updates.jsonl` or `chat_history.jsonl`) under `~/.grok/sessions` (#197)."""
+    if not is_valid_session_id(session_id):
+        return None, []
+    sid = session_id.strip()
+    env_dir = os.environ.get("AIM_GROK_SESSIONS_DIR", "").strip()
+    home = os.path.expanduser(home_dir) if home_dir else os.path.expanduser("~")
+    grok_root = os.path.abspath(os.path.expanduser(env_dir)) if env_dir else os.path.join(home, ".grok", "sessions")
+
+    probed = [
+        os.path.join(grok_root, sid, "updates.jsonl"),
+        os.path.join(grok_root, "*", sid, "updates.jsonl"),
+    ]
+    if not os.path.isdir(grok_root):
+        return None, probed
+
+    escaped = glob.escape(sid)
+    candidates: list[str] = []
+    for fname in ("updates.jsonl", "chat_history.jsonl"):
+        direct = os.path.join(grok_root, sid, fname)
+        if os.path.isfile(direct):
+            candidates.append(direct)
+        for hit in glob.glob(os.path.join(grok_root, "*", escaped, fname)):
+            if os.path.isfile(hit):
+                candidates.append(hit)
+
+    if not candidates:
+        return None, probed
+    candidates.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    return candidates[0], probed
+
+
+def find_codex_transcript(session_id, home_dir=None):
+    """Locate Codex CLI rollout JSONL transcript for `session_id` under `~/.codex/sessions` (#197)."""
+    if not is_valid_session_id(session_id):
+        return None, []
+    sid = session_id.strip()
+    env_dir = os.environ.get("AIM_CODEX_SESSIONS_DIR", "").strip()
+    home = os.path.expanduser(home_dir) if home_dir else os.path.expanduser("~")
+    codex_root = os.path.abspath(os.path.expanduser(env_dir)) if env_dir else os.path.join(home, ".codex", "sessions")
+
+    probed = [os.path.join(codex_root, "**", f"*{sid}*.jsonl")]
+    if not os.path.isdir(codex_root):
+        return None, probed
+
+    matches: list[str] = []
+    for root, _, files in os.walk(codex_root):
+        for fname in files:
+            if not fname.endswith(".jsonl"):
+                continue
+            stem = fname[:-6]
+            if stem == sid or stem.endswith(f"-{sid}") or (stem.startswith("rollout-") and sid in stem):
+                full = os.path.join(root, fname)
+                if os.path.isfile(full):
+                    matches.append(full)
+
+    if not matches:
+        return None, probed
+    matches.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    return matches[0], probed
 
 
 def get_agy_settings_paths(home_dir=None, existing_only=False):
