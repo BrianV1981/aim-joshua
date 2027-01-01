@@ -386,7 +386,10 @@ def execute_codex(prompt, system_instruction, model):
         full_prompt = f"{system_instruction}\n\nCONTEXT:\n{prompt}"
         process = subprocess.run(
             ["codex", "exec", "-m", model, full_prompt],
-            capture_output=True, text=True, check=True
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
         )
         output = process.stdout.strip()
         # Codex output often contains headers. We look for the marker 'codex'

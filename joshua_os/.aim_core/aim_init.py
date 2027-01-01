@@ -9,6 +9,15 @@ import re
 import tempfile
 from datetime import datetime
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+try:
+    from process_utils import run_cmd
+except ImportError:
+    def run_cmd(cmd, *, timeout=120, **kwargs):
+        return subprocess.run(cmd, timeout=timeout, **kwargs)
+
 # --- CONFIG BOOTSTRAP ---
 def _is_site_packages_path(path_str: str) -> bool:
     norm = os.path.abspath(path_str).replace("\\", "/")
@@ -299,7 +308,7 @@ def trigger_bootstrap():
     print("\n--- PROJECT SINGULARITY: BOOTSTRAPPING BRAIN ---")
     bootstrap_path = os.path.join(AIM_CORE_DIR, "bootstrap_brain.py")
     try:
-        subprocess.run([VENV_PYTHON, bootstrap_path], check=True)
+        run_cmd([VENV_PYTHON, bootstrap_path], timeout=900, check=True)
     except Exception as exc:
         print(f"[CRITICAL] Foundation Bootstrap failed: {exc}", file=sys.stderr)
 
@@ -505,7 +514,7 @@ engrams/
     from session_naming import build_agent_session_name
     session_name = build_agent_session_name("onboarding", BASE_DIR)
     
-    check_cmd = subprocess.run(["tmux", "has-session", "-t", session_name], capture_output=True)
+    check_cmd = run_cmd(["tmux", "has-session", "-t", session_name], capture_output=True)
     if check_cmd.returncode == 0:
         print(f"[!] Onboarding session {session_name} is already running.")
         print(f"Attach with: tmux attach-session -t {session_name}")
@@ -525,7 +534,7 @@ engrams/
             base_cwd = BASE_DIR
             dismiss_trust_prompt_tmux = None  # type: ignore
 
-        subprocess.run(
+        run_cmd(
             [
                 "tmux",
                 "new-session",
@@ -550,7 +559,7 @@ engrams/
                 trusted = True
 
         for _ in range(max_retries):
-            result = subprocess.run(
+            result = run_cmd(
                 ["tmux", "capture-pane", "-p", "-t", session_name],
                 capture_output=True,
                 text=True,
@@ -560,7 +569,7 @@ engrams/
             if "trust the contents" in out or "trust this folder" in out or "Yes, I trust" in out:
                 if not trusted:
                     # List UI: Enter confirms pre-selected Yes (do not send "y")
-                    subprocess.run(
+                    run_cmd(
                         ["tmux", "send-keys", "-t", session_name, "Enter"], check=True
                     )
                     trusted = True
@@ -569,13 +578,13 @@ engrams/
 
             # Wait for the CLI to fully load (it usually prints "Antigravity" or an agent prompt)
             if "Antigravity" in out or "Enter your" in out:
-                subprocess.run(["tmux", "set-buffer", bootstrap_content], check=True)
-                subprocess.run(
+                run_cmd(["tmux", "set-buffer", bootstrap_content], check=True)
+                run_cmd(
                     ["tmux", "paste-buffer", "-p", "-t", session_name], check=True
                 )
                 time.sleep(0.3)
                 # AGY 1.4.4+ / 2.0 rule: NEVER send Escape before Enter (Escape wipes [Pasted text] chip)
-                subprocess.run(
+                run_cmd(
                     ["tmux", "send-keys", "-t", session_name, "Enter"],
                     check=True,
                 )
@@ -586,10 +595,10 @@ engrams/
             
         if not injected:
             print("[WARNING] Could not deterministically confirm CLI ready state. Falling back to blind injection.")
-            subprocess.run(["tmux", "set-buffer", bootstrap_content], check=True)
-            subprocess.run(["tmux", "paste-buffer", "-p", "-t", session_name], check=True)
+            run_cmd(["tmux", "set-buffer", bootstrap_content], check=True)
+            run_cmd(["tmux", "paste-buffer", "-p", "-t", session_name], check=True)
             time.sleep(0.3)
-            subprocess.run(["tmux", "send-keys", "-t", session_name, "Enter"], check=True)
+            run_cmd(["tmux", "send-keys", "-t", session_name, "Enter"], check=True)
         print(f"[SUCCESS] The A.I.M. Architect has awakened in the background.")
         print(f"""
 Please attach to the session to complete your interview:""")

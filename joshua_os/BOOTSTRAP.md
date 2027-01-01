@@ -29,7 +29,9 @@ You are strictly forbidden from deleting, truncating, or overwriting `AGENTS.md`
 - `## 5. THE REFLEX (ERROR RECOVERY & FACT VERIFICATION)`
 - `## 6. THE HANDOFF PIPELINE (BATON PASS)` (`/aim-handoff` with Auto-Wiki Delta Check)
 - `## 7. DETACHED EXECUTION PROTOCOL (BACKGROUND ORCHESTRATION)`
-- `## 8. THE GITOPS WORKFLOW (WORKTREES)`, `## 8b. THE BOARD PROTOCOL`, & `## 8c. THE A-MAIL PROTOCOL`
+- `## 8. THE GITOPS WORKFLOW (WORKTREES)` (`aim fix` -> `aim promote`)
+- `## 8b. THE BOARD PROTOCOL (GITHUB PROJECTS)` (`aim projects`)
+- `## 8c. THE A-MAIL PROTOCOL (INTER-AGENT COMMUNICATION)` (`amail` / `aim-mail` via `aim-mailbox` sole cross-OS/harness transport)
 - `## 9. THE MEMORY WIKI (PERSISTENT KNOWLEDGE)` (Direct-to-`main` Agent Memory Exemption for `memory-wiki/**` and `HANDOFF.md`)
 - `## 10. PLAIN-TEXT & CLI ASCENDANCY`
 

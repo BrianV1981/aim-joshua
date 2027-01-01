@@ -129,8 +129,11 @@ def load_records(
     project: str | None = None,
     path: Path | None = None,
 ) -> list[dict[str, Any]]:
+    """Read telemetry records across rotated `<path>.prev` and active `<path>` (#177, #200)."""
     target = path if path is not None else resolve_telemetry_path()
-    if not target.is_file():
+    prev_target = target.with_suffix(target.suffix + ".prev")
+    sources = [cand for cand in (prev_target, target) if cand.is_file()]
+    if not sources:
         return []
 
     cutoff = None
@@ -139,27 +142,28 @@ def load_records(
 
     proj_filter = project.strip().lower() if project else None
     records: list[dict[str, Any]] = []
-    try:
-        with target.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                if cutoff is not None:
-                    dt = _parse_ts(str(rec.get("ts", "")))
-                    if dt is not None and dt < cutoff:
+    for src_file in sources:
+        try:
+            with src_file.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
                         continue
-                if proj_filter and str(rec.get("project", "")).lower() != proj_filter:
-                    continue
-                records.append(rec)
-    except OSError:
-        return []
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    if cutoff is not None:
+                        dt = _parse_ts(str(rec.get("ts", "")))
+                        if dt is not None and dt < cutoff:
+                            continue
+                    if proj_filter and str(rec.get("project", "")).lower() != proj_filter:
+                        continue
+                    records.append(rec)
+        except OSError:
+            continue
     return records
 
 

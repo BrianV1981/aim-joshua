@@ -12,6 +12,11 @@ if _CORE_DIR not in sys.path:
     sys.path.insert(0, _CORE_DIR)
 
 from config_utils import PROJECT_ROOT, OS_ROOT, get_agy_roots, resolve_venv_python
+try:
+    from process_utils import run_cmd
+except ImportError:
+    def run_cmd(cmd, *, timeout=120, **kwargs):
+        return subprocess.run(cmd, timeout=timeout, **kwargs)
 
 BASE_DIR = PROJECT_ROOT
 OS_DIR = OS_ROOT
@@ -31,7 +36,7 @@ def _run_script(script_path, args):
             resolved = cand
     cmd = [_resolve_venv_python(), resolved] + args
     try:
-        subprocess.run(cmd, check=True)
+        run_cmd(cmd, timeout=900, check=True)
     except subprocess.CalledProcessError as e:
         print(f"Error: Command '{' '.join(cmd)}' failed with exit code {e.returncode}", file=sys.stderr)
         sys.exit(e.returncode)
@@ -101,8 +106,9 @@ def cmd_sessions(args):
     history_db = os.path.join(OS_DIR, "archive", "history.db")
     if not os.path.exists(history_db):
         try:
-            subprocess.run(
+            run_cmd(
                 [_resolve_venv_python(), os.path.join(AIM_CORE_DIR, "handoff_pulse_generator.py")],
+                timeout=60,
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -120,11 +126,11 @@ def cmd_sessions(args):
         cols = {r[1] for r in c.execute("PRAGMA table_info(history)").fetchall()}
         has_turns = "turn_count" in cols
         has_title = "title" in cols
+        turns_expr = "COALESCE(turn_count, 0)" if has_turns else "0"
+        title_expr = "COALESCE(title, '')" if has_title else "''"
         select_sql = (
-            f"SELECT session_id, timestamp, "
-            f"{'COALESCE(turn_count, 0)' if has_turns else '0'}, "
-            f"{'COALESCE(title, \"\")' if has_title else '\"\"'} "
-            f"FROM history ORDER BY timestamp DESC LIMIT 4000"
+            f"SELECT session_id, timestamp, {turns_expr}, {title_expr} "
+            "FROM history ORDER BY timestamp DESC LIMIT 4000"
         )
         rows = c.execute(select_sql).fetchall()
     finally:

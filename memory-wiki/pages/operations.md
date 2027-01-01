@@ -38,16 +38,12 @@ Fleet-wide rollouts intentionally rely on the orchestrating LLM agent + single-r
 
 **Current inventory snapshot (2026-11-26, `#141` era):** `42` project roots — `22` v1.1.3, `14` v0.8.2, `3` v1.1.4, `2` v1.0.7, `1` v1.0.8 (plus inactive `aim-cron-dashboard.bak`). The single shared MCP engine at `~/.aim/engine` serves every project's own `joshua_os/memory_lance`; per-project `./aim update` is still required for CLI/GitOps parity.
 
-## Semantic Versioning & Official GitHub Release SOP (`v1.0.0`–`v1.1.3`, `#115`, `#125`, `#135`)
-- **Automated vs. Curated `cmd_push` SemVer Bumps (`aim_cli.py`)**: `cmd_push` (`git_push_changes`) inspects the commit message prefix against root `VERSION` and keeps `joshua_os/VERSION` synchronized automatically (`#125`):
-  - `BREAKING CHANGE:` increments `major` (`x+1.0.0`) and prepends `CHANGELOG.md`.
-  - `Feature:` / `feat:` increments `minor` (`x.y+1.0`) and prepends `CHANGELOG.md`.
-  - `Fix:` / `fix:` increments `patch` (`x.y.z+1`) and prepends `CHANGELOG.md`.
-  - **Milestone / Curated Releases (`Release: ...`)**: Any non-auto-bump prefix leaves manually edited `VERSION` (`joshua_os/VERSION` synced) and `CHANGELOG.md` files untouched while committing `Version: <VERSION>`, enabling exact milestone cuts (such as `v1.0.0` and `v1.1.1`) without forcing a `"BREAKING CHANGE:"` commit title.
-- **GitHub Release Cut Sequence**:
-  1. Execute `VERSION`, `joshua_os/VERSION`, `CHANGELOG.md`, and `README.md` updates inside an isolated `aim fix <id>` worktree, pass full `pytest` (`0` warnings), promote to `main`, prune temporary `archive-fix/*` / `fix/issue-*` branches, and sync `memory-wiki/` + `HANDOFF.md` on `main`.
-  2. Wait until both GitHub Actions workflows (`Minimal Smoke Test` + `gitleaks`) report green (`✓`) on the target `main` commit before cutting the annotated tag.
-  3. Publish via `gh release create <tag> --target main --title "..." --notes-file ...` using a 5-part curated release notes structure (Executive Hook, Capability Pillars, tag-pinned Quickstart, single `aim-ecosystem` hub link, Verification & `CHANGELOG.md` link) rather than dumping raw commit logs (`v1.1.3` is the latest published GitHub Release tag).
+## Semantic Versioning & Official PyPI / GitHub Release SOP (`v1.0.0`–`v1.9.0`+, `#115`, `#159`, `#189`–`#192`, `#199`–`#200`)
+- **Automated vs. Curated `cmd_push` SemVer Bumps (`aim_cli.py`)**: `cmd_push` (`git_push_changes`) inspects Conventional Commits (`fix(scope):`, `feat(scope):`, `feat!:`, `BREAKING CHANGE:`, `#153`/`#199`) against root `VERSION` (preserving SemVer versions containing `202` such as `v1.202.0`) and keeps `VERSION`, `joshua_os/VERSION`, `pyproject.toml`, `joshua_os/joshua_os_docs/` stamps, and `CHANGELOG.md` synchronized automatically (`#125`, `#199`).
+- **Tag-Driven Trusted Publishing Sequence (`RELEASE.md` & `.github/workflows/release.yml`)**:
+  1. Inside an isolated `aim fix <id>` worktree, sync all **5 version-stamped locations** (`VERSION`, `joshua_os/VERSION`, `pyproject.toml`, `joshua_os/joshua_os_docs/` stamps, `CHANGELOG.md`), re-bake `joshua_os/assets/default_lance` (`bootstrap_brain.py --seed-default-lance`), pass `ruff` + `pytest -W error::DeprecationWarning`, promote to `main`, and prune `archive-fix/*` branches.
+  2. Wait until both GitHub Actions workflows (`Minimal Smoke Test` across Ubuntu Python `3.10`/`3.12`, macOS `3.12`, Windows `3.12`, `ruff`, `pip-audit` + `gitleaks`) report green (`✓`) on `main`.
+  3. Tag and push (`git tag vX.Y.Z && git push origin vX.Y.Z`): `release.yml` verifies tag parity, builds sdist + wheel + deterministic `aim-joshua-vX.Y.Z.zip`, runs clean-venv wheel smoke + full `pytest`, publishes to PyPI via OIDC Trusted Publishing, and attaches `SHA256SUMS.txt` + release assets idempotently to GitHub Releases (`v1.9.0` is live on PyPI under Apache-2.0 + `NOTICE`).
 
 ## Cold-Vault Host Archive Dehydration (`#113`)
 When retiring legacy pre-J.O.S.H.U.A. vessels or inactive sandboxes to reclaim host disk space without losing git history or uncommitted work:
@@ -58,10 +54,8 @@ When retiring legacy pre-J.O.S.H.U.A. vessels or inactive sandboxes to reclaim h
 
 
 
-## A-Mail Fleet Rollout (Epic `#181`, In Progress)
-- **Landed:** `aim-joshua` kernel `v1.2.1` (`e0dc4bff`; `90/90`; Ubuntu+Windows CI green), `aim-mailbox` `v0.3.0` (`8f78f91`), `aim-skill-library` PR `#36` (`043d462`), `aim-coagents#20` (`ed5a892`), public consumer docs, and 6 specialist desk registrations (24 agents per mailbox).
-- **Open:** `aim-connect#319` (WebSocket submit still uses raw tmux paste + `Escape`+`Enter`; `/api/swarm/activity` scans chalkboard files), `aim-office#33` (UI labels), `aim-google#21` (README; WIP branch preserved), and private/live-vertical follow-ups. The DND-protected live vertical and `aim-auditor` were not touched.
-- **E2E:** `aim-auditor` holds the verification pass. Do not certify or send a final completion report until `#319`/`#33`/`#21` and the vertical follow-ups are green.
+## A-Mail Fleet Rollout (Epic `#181`, Certified `A+` & CLOSED)
+- **Certified `A+` (Pass 17, `0` open findings):** `aim-joshua` kernel, `aim-mailbox` `v0.3.0+`, `aim-skill-library` (`aim-mail`), `aim-coagents`, `aim-connect#319`, `aim-office#33`, `aim-google#21`, `aim-youtube#23`, `aim-gbp#1`, and all local specialist desks are migrated to A-Mail (`amail` / `aim-mail`), certified `A+` by `aim-auditor`, and CLOSED (`#181`, `#182`, `#183`).
 - **Engine parity:** the shared MCP engine is `v1.9.0` (matches this repo); run `./aim engine sync` after version bumps. Syncs are atomic: staged temp dir → `os.replace` swap, previous engine archived at `~/.aim/engine.prev`, imports verified, and `./aim engine rollback` restores the prior code/venv (`#150`).
 - **Packaging & Release (`#159`, `#189`, `#191`):** `pyproject.toml` builds a PEP 639 **Apache-2.0** flat-module wheel from `joshua_os/.aim_core` (`license = "Apache-2.0"`, `license-files = ["LICENSE", "NOTICE"]`, `aim_joshua-1.9.0-py3-none-any.whl` + sdist; venv/assets excluded) with console scripts `aim = aim_cli:main` and `aim-joshua-mcp = mcp_lancedb:main`. `.github/workflows/release.yml` triggers on `v*` tags, verifies tag == `VERSION` == `pyproject.toml`, runs `twine check`, publishes via PyPI Trusted Publishing (`id-token: write`, environment `pypi`), generates `SHA256SUMS.txt`, and creates a GitHub Release with `dist/*` and `SHA256SUMS.txt`. **Published live** to PyPI at https://pypi.org/project/aim-joshua/1.9.0 (release run `53071326062`, dual-OS smoke `53071293175`, `gitleaks` `53071293148`); verified via clean-venv `pip install --no-cache-dir aim-joshua==1.9.0` (`License-Expression: Apache-2.0` + `.dist-info/licenses/{LICENSE,NOTICE}`). Lineage: `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0` → **`v1.9.0`**.
 - **Dedicated `aim-ecosystem` Agent Routing:** `aim-ecosystem` runs its own live A-Mail agent (`aim-ecosystem` in tmux). Route all future `aim-ecosystem` `README.md` / catalog changes to `aim-ecosystem` via `amail send --from aim-joshua --to aim-ecosystem ...` rather than mutating `~/aim-ecosystem` directly.

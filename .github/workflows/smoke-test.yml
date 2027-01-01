@@ -4,31 +4,46 @@ on:
   push:
     branches:
       - main
-      - 'fix/*'
-      - 'feature/*'
+      - 'fix/**'
+      - 'feature/**'
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
 
 jobs:
   smoke-test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            python-version: '3.10'
+          - os: ubuntu-latest
+            python-version: '3.12'
+          - os: macos-latest
+            python-version: '3.12'
+          - os: windows-latest
+            python-version: '3.12'
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+          cache-dependency-path: 'joshua_os/requirements*.txt'
 
-      - name: Setup environment and install dependencies (Linux)
-        if: runner.os == 'Linux'
+      - name: Setup environment and install dependencies (POSIX)
+        if: runner.os != 'Windows'
         run: |
+          PYTHON_BIN="$(command -v python)"
+          export PYTHON_BIN
           cd joshua_os
           ./setup.sh
 
@@ -38,8 +53,28 @@ jobs:
         run: |
           python -c "import sys; sys.path.insert(0, 'joshua_os/.aim_core'); import bootstrap_install; bootstrap_install.build_engine_venv('joshua_os')"
 
-      - name: Verify CLI executes (Linux)
-        if: runner.os == 'Linux'
+      - name: Run Ruff lint gate (F821, E722 & Python 3.10 syntax)
+        if: runner.os != 'Windows'
+        run: |
+          ./joshua_os/venv/bin/python3 -m ruff check --select F821,E722 joshua_os tests
+
+      - name: Run pip-audit dependency vulnerability scan
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          ./joshua_os/venv/bin/python3 -m pip install -q pip-audit
+          ./joshua_os/venv/bin/python3 -m pip_audit -r joshua_os/requirements.txt --format json --output pip-audit-report.json
+        continue-on-error: false
+
+      - name: Upload pip-audit report artifact
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-audit-report
+          path: pip-audit-report.json
+          if-no-files-found: ignore
+
+      - name: Verify CLI executes (POSIX)
+        if: runner.os != 'Windows'
         run: |
           ./aim --help
           ./aim doctor
@@ -60,8 +95,8 @@ jobs:
           .\aim.ps1 search worktree --top-k 1 --json
           cmd /c "aim.cmd doctor"
 
-      - name: Run Pytest (Linux)
-        if: runner.os == 'Linux'
+      - name: Run Pytest (POSIX)
+        if: runner.os != 'Windows'
         run: |
           ./joshua_os/venv/bin/python3 -m pytest tests/ -W error::DeprecationWarning
 

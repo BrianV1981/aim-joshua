@@ -41,18 +41,20 @@ Create an isolated `git worktree` under `workspace/issue-<issue_id>` on branch `
 ./aim fix <issue_id>
 cd workspace/issue-<issue_id>
 ```
-Write or update tests alongside your changes and run the full test suite with deprecation warnings treated as errors:
+Write or update tests alongside your changes and run lint + the full test suite with deprecation warnings treated as errors:
 ```bash
 # Linux / macOS / WSL (from inside workspace/issue-<issue_id>)
+../../joshua_os/venv/bin/python3 -m ruff check --select F821,E722 joshua_os tests
 ../../joshua_os/venv/bin/python3 -m pytest tests/ -W error::DeprecationWarning
 
 # Windows 10/11 (PowerShell, from inside workspace\issue-<issue_id>)
 ..\..\joshua_os\venv\Scripts\python.exe -m pytest tests\ -W error::DeprecationWarning
 ```
-Stage specific files surgically (`git add <files>`) and commit (`git commit -m "..."`) — or push your worktree branch to `origin` via `../../aim push "Fix: ..."`.
+*(Note: `joshua_os/setup.sh` and `bootstrap_install.py` automatically install `joshua_os/requirements-dev.txt` when `tests/` is present; if your changes modify `AGENTS.md` or `joshua_os/joshua_os_docs/*.md`, re-bake `joshua_os/assets/default_lance` via `../../joshua_os/venv/bin/python3 joshua_os/.aim_core/bootstrap_brain.py --seed-default-lance` before committing).*
+Stage specific files surgically (`git add <files>`) and commit (`git commit -m "..."`) — or push your worktree branch to `origin` via `../../aim push "fix(scope): ..."`.
 
 ### 3. Merge or Open a Pull Request
-- **External Contributors (Forks):** Push your `fix/issue-<issue_id>` branch to your fork (`git push -u origin fix/issue-<issue_id>`) and open a Pull Request against `BrianV1981/aim-joshua` `main`. Both `ubuntu-latest` and `windows-latest` CI legs must pass.
+- **External Contributors (Forks):** Push your `fix/issue-<issue_id>` branch to your fork (`git push -u origin fix/issue-<issue_id>`) and open a Pull Request against `BrianV1981/aim-joshua` `main`. All CI matrix legs (`ubuntu-latest` Python `3.10` & `3.12`, `macos-latest` `3.12`, `windows-latest` `3.12`, `ruff`, `pip-audit`, and `gitleaks`) must pass.
 - **Maintainers (Direct Worktree Promotion):** From inside your clean `workspace/issue-<issue_id>` directory (two levels below the repo root), run:
   ```bash
   ../../aim promote

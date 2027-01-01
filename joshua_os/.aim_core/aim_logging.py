@@ -34,6 +34,20 @@ def resolve_log_path() -> str:
     return os.path.join(os.path.expanduser("~"), ".aim", "logs", "aim.log")
 
 
+class _SafeRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler resilient to Windows WinError 32 cross-process file locks (#200)."""
+
+    def doRollover(self) -> None:
+        try:
+            super().doRollover()
+        except (PermissionError, OSError):
+            if self.stream is None:
+                try:
+                    self.stream = self._open()
+                except OSError:
+                    pass
+
+
 def get_logger(
     *,
     max_bytes: int = DEFAULT_MAX_BYTES,
@@ -67,7 +81,7 @@ def get_logger(
 
     if current_handler is None:
         os.makedirs(os.path.dirname(target_path), exist_ok=True)
-        handler = RotatingFileHandler(
+        handler = _SafeRotatingFileHandler(
             target_path,
             maxBytes=max_bytes,
             backupCount=backup_count,

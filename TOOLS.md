@@ -3,41 +3,46 @@
 This document serves as the external registry for the CLI tools available to the Operator and autonomous agents via `./aim` (Linux/macOS/WSL) or `.\aim.ps1` / `aim.cmd` (Windows 10/11).
 
 ## 1. GitOps & Lifecycle Tools
-* **`aim bug <title> --context ... --failure ... --intent ...`**: Opens a structured GitHub issue via `gh issue create` (or use `aim bug-operator <title>` for interactive prompts).
-* **`aim fix <id>`**: Spawns an isolated Git worktree (`workspace/issue-<id>`) on branch `fix/issue-<id>`.
-* **`aim push "<message>" [--include-untracked]`**: Bumps `VERSION`/`CHANGELOG.md` on semantic prefixes (`Fix:`, `Feature:`, `BREAKING CHANGE:`), commits tracked changes, and pushes the current branch to `origin`.
-* **`aim promote [--yes]`**: Verifies `git status --porcelain` is clean, archives `main`, merges the active worktree branch (locally or pushing to `origin` when configured), and removes the clean worktree.
-* **`aim merge-batch [--push] [--yes]`**: Sequentially merges open `origin/fix/issue-*` branches into the default branch.
-* **`aim prune-remote [--confirm]`**: Lists stale `origin/archive-fix/*` and `origin/fix/issue-*` branches (protecting open PR heads); pass `--confirm` to delete them on `origin`.
+* **`aim init [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**: Provisions or repairs `AGENTS.md`, `.gemini/`, Antigravity router hooks, and consumer `.gitignore` (or delegates `--uninstall` safely to `aim uninstall`).
+* **`aim bug <title> --context ... --failure ... --intent ...`**: Opens a structured GitHub issue via `gh issue create` (or use **`aim bug-operator <title>`** for interactive prompts).
+* **`aim fix <id>`**: Validates `<id>` and spawns an isolated Git worktree (`workspace/issue-<id>`) on branch `fix/issue-<id>`.
+* **`aim push "<message>" [--include-untracked]`**: Bumps `VERSION`, `joshua_os/VERSION`, `pyproject.toml`, `joshua_os_docs/` stamps, and `CHANGELOG.md` on semantic prefixes (`fix(scope):`, `feat(scope):`, `feat!:`, `BREAKING CHANGE:`), commits tracked changes, and pushes the current branch to `origin`.
+* **`aim promote [--yes]`**: Verifies `git status --porcelain` is clean across worktree and root repository, pushes a backup `archive-*` ref without switching `main`, merges the active worktree branch, and removes the clean worktree (supporting subdirectories and local-only repos).
+* **`aim merge-batch [--push] [--yes]`**: Sequentially merges open `origin/fix/issue-*` branches into the default branch (exiting `1` on merge conflicts).
+* **`aim prune-remote [--confirm] [--include-local]`**: Fetches `--prune` and lists stale `origin/archive-*` and `origin/fix/issue-*` branches (protecting open PR heads up to `--limit 1000` and active worktrees); pass `--confirm` to delete them.
 
 ## 1b. GitHub Projects (Kanban Board SoT)
-Shared board for multi-agent orchestration. Requires `gh` with **project** scope (`gh auth refresh -s project,read:project`).
+Shared board for multi-agent orchestration (`aim projects` / alias **`aim project`**). Requires `gh` with **project** scope (`gh auth refresh -s project,read:project`).
 
 Config (env or `joshua_os/.aim_core/CONFIG.json` → `settings.github_projects`):
 * `AIM_PROJECTS_OWNER` (auto-detected from `git remote.origin.url`, falling back to `@me`)
-* `AIM_PROJECTS_NUMBER` (e.g. `1` — required per project)
+* `AIM_PROJECTS_NUMBER` (e.g. `7` — required per project)
 * `AIM_PROJECTS_STATUS_FIELD` (default `Status`)
-* `AIM_PROJECTS_REPO` (e.g. `my-org/my-repo` — optional, used to auto-add issues onto the board)
+* `AIM_PROJECTS_REPO` (e.g. `my-org/my-repo` — auto-detected from `remote.origin.url`, used to auto-add issues onto the board)
 
 Commands:
 * **`aim projects doctor`**: Validate `gh` auth/scopes and project config.
-* **`aim projects list`** / **`fields`**: List Projects or Status column options.
-* **`aim projects board [--status "In Progress"] [--json]`**: Print kanban snapshot grouped by Status.
+* **`aim projects list`** / **`aim projects fields`**: List Projects or Status column options.
+* **`aim projects board [--status "In Progress"] [--limit 100] [--json]`**: Print kanban snapshot grouped by Status (honoring custom `--status-field` and status aliases like `in-progress` / `done`).
 * **`aim projects in-progress <n>`** / **`ready`** / **`todo`** / **`blocked`** / **`done <n>`**: Move issue Status.
 * **`aim projects set <n> "<Status>"`** / **`aim projects view <n>`**: Set custom Status or inspect board + issue detail.
 
-## 2. Memory, Hybrid RAG & Cartridge Exchange
-* **`aim search "<query>" [--top-k N] [--full] [--session ID] [--json]`**: Executes Two-Tier LanceDB Hybrid Search (Vectors + Tantivy BM25 + RRF) over `memory_lance` and mounted `.parquet` cartridges.
-* **`aim index [--dir <path>]`**: Indexes `AGENTS.md`, `joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`.
-* **`aim map`**: Prints the Knowledge Map of indexed sources and mounted Parquet cartridges.
-* **`aim bake <dir> <output.parquet>`**: Compiles supported docs/code files into a portable `.parquet` ROM cartridge (requires local Ollama embeddings).
-* **`aim jack-in <file.parquet>`** / **`aim unplug <keyword>`** / **`aim exchange list`**: Mount, unmount, or list `.parquet` cartridges in `joshua_os/archive/cartridges/`.
+## 2. Memory, Hybrid RAG, Shared MCP Engine & Cartridge Exchange
+* **`aim search "<query>" [--top-k N] [--full] [--session ID] [--json]`**: Executes `<100ms` Two-Tier LanceDB Hybrid Search (Vectors + Tantivy BM25 + pure-PyArrow RRF + batched `metadata.chunk` sandwich expansion) over `memory_lance` and mounted `.parquet` cartridges.
+* **`aim index [--dir <path>] [--allow-lexical-only] [--reembed]`**: Incrementally indexes `AGENTS.md`, `joshua_os_docs/`, `artifacts/AUDIT_*.md`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, aborting before mutation on offline/partial embeddings unless `--allow-lexical-only` is set and keying cached vectors on `(session_id, sha256, provider:model)`.
+* **`aim map`**: Prints the projected Knowledge Map of indexed sources and mounted Parquet cartridges.
+* **`aim stats [--days N] [--project <name>] [--json]`**: Aggregates privacy-safe MCP and CLI retrieval telemetry across `~/.aim/mcp_calls.jsonl` and rotated `.prev` logs.
+* **`aim engine {status|sync|install|update|rollback} [--engine-root <dir>] [--force] [--skip-deps]`**: Manages the single shared versioned MCP engine at `~/.aim/engine` (atomic staged swap + `engine.prev` rollback + multi-harness `register_mcp.py` registration).
+* **`aim bake <dir> <output.parquet>`**: Compiles supported docs/code files into a portable 768-dim `.parquet` ROM cartridge (failing closed if any chunk drops embeddings).
+* **`aim jack-in <file.parquet>`** / **`aim unplug <name> [--prefix]`** / **`aim exchange {import|unplug|list}`**: Validates 768-dim schema and mounts, unmounts (exact match by default; `--prefix` for prefix batch), or lists `.parquet` cartridges in `joshua_os/archive/cartridges/`.
 
-## 3. Session Continuity, Vault & Diagnostics
-* **`aim doctor`** / **`aim health`**: Validate Python/package dependencies and check LanceDB, `history.db`, and `memory-wiki/` health.
-* **`aim update [--ref <tag|branch>] [--source <dir>] [--skip-deps]`**: Updates `joshua_os/` from the latest pinned GitHub release (with Zip-Slip validation) while preserving `AGENTS.md`, `TOOLS.md`, `memory-wiki/`, and `CONFIG.json`.
-* **`aim agy-blackbox`** / **`grok-blackbox`** / **`opencode-blackbox`** / **`codex-blackbox --session-id <id>`**: Seal a session transcript into the Fernet-encrypted Blackbox Vault (`archive/.raw_jsonl_blackbox/`).
-* **`aim vault {audit|verify|seal|doctor}`**: Decrypt, verify SHA-256 manifest integrity, manually seal a transcript, or inspect keyring/keyfile health.
+## 3. Session Continuity, Vault, Cockpit & Diagnostics
+* **`aim config`** (alias **`aim tui`**) / **`aim core-memory`** / **`aim status`**: Launch the interactive Rich/Questionary configuration cockpit, open `joshua_os/continuity/CORE_MEMORY.md` in `$EDITOR`, or display `CURRENT_PULSE.md`.
+* **`aim doctor [--fix] [--strict] [--timeout SEC]`** / **`aim health`**: Validate Python/package/shebang/A-Mail/embedding health (`--fix` repairs before `--strict` evaluation) and verify LanceDB, `history.db`, and `memory-wiki/` integrity.
+* **`aim update [--ref <tag>] [--source <dir>] [--allow-main] [--allow-unverified] [--force] [--skip-deps]`**: Atomically updates `joshua_os/` from the latest pinned GitHub Release `.zip` (verifying `SHA256SUMS.txt` fail-closed and rolling back `.prev` on failure) while preserving `AGENTS.md`, `TOOLS.md`, `memory-wiki/`, and `CONFIG.json`.
+* **`aim handoff [--session-id <uuid>]`** (alias **`aim pulse`**) / **`aim handoff-vnext {handoff|blackbox-cron|e2e-staged}`**: Generate a session flight record pulse or run workspace-scoped Handoff vNext pipelines.
+* **`aim agy-blackbox`** / **`aim grok-blackbox`** / **`aim opencode-blackbox`** / **`aim codex-blackbox --session-id <id> [--vessel-root <dir>] [--force]`**: Seal a session transcript in memory into the Fernet-encrypted Blackbox Vault (`archive/.raw_jsonl_blackbox/`) and index secret-redacted flight logs (`0600` POSIX / Windows `icacls` user-only ACLs) into `joshua_os/archive/history.db`.
+* **`aim vault {audit|verify|seal|export-key|doctor}`**: Decrypt, verify SHA-256 manifest integrity, manually seal a transcript, export a `0600`/NTFS-protected backup key (`~/.aim/blackbox.key`), or inspect vault key permissions.
 * **`aim sessions`** / **`aim search-sessions "<query>"`**: Browse or FTS5-search archived project sessions in `joshua_os/archive/history.db`.
-* **`aim audit [-n 5]`** / **`aim recall "<query>"`** / **`aim delegate "<instruction>" --files ...`**: LLM-assisted synthesis and parallel multi-file analysis via `reasoning_utils.py`.
-* **`aim clean`** / **`aim purge [--yes]`** / **`aim uninstall [--yes] [--purge-memory]`**: Rolling archive maintenance, `joshua_os/` memory reset, or safe J.O.S.H.U.A.-only uninstallation (preserving host repo files).
+* **`aim audit [-n 5]`** / **`aim recall "<query>"`** / **`aim delegate "<instruction>" --files ...`**: Auto-sync sealed vault sessions and run LLM-assisted synthesis or parallel multi-file analysis via `reasoning_utils.py`.
+* **`aim clean [days] [--immediate]`** / **`aim purge [--yes]`** / **`aim uninstall [--yes] [--purge-memory]`**: Rolling archive maintenance & LanceDB compaction, `joshua_os/` memory reset, or host-safe J.O.S.H.U.A. uninstallation.

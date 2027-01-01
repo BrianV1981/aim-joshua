@@ -254,6 +254,7 @@ def dismiss_trust_prompt_tmux(session_name: str, *, max_rounds: int = 20) -> boo
             subprocess.run(
                 ["tmux", "send-keys", "-t", session_name, "Escape"],
                 capture_output=True,
+                timeout=5,
             )
             time.sleep(0.1)
             # Up a few times to be on first option
@@ -261,11 +262,13 @@ def dismiss_trust_prompt_tmux(session_name: str, *, max_rounds: int = 20) -> boo
                 subprocess.run(
                     ["tmux", "send-keys", "-t", session_name, "Up"],
                     capture_output=True,
+                    timeout=5,
                 )
             time.sleep(0.1)
             subprocess.run(
                 ["tmux", "send-keys", "-t", session_name, "Enter"],
                 capture_output=True,
+                timeout=5,
             )
             dismissed = True
             time.sleep(0.5)

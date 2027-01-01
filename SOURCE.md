@@ -22,7 +22,8 @@ This repository serves as the converged J.O.S.H.U.A. (Joint Operational Systems 
 
 | Path | Why |
 |------|-----|
-| `AGENTS.md` | J.O.S.H.U.A. mandate and operational protocol |
-| `README.md` | OS vision and Operator documentation |
+| `AGENTS.md` / `joshua_os/.aim_core/templates/default_AGENTS.md` | J.O.S.H.U.A. mandate and operational protocol (byte-for-byte lockstep) |
+| `README.md` / `TOOLS.md` / `RELEASE.md` | OS vision, CLI registry, and 5-location SemVer release runbook |
+| `LICENSE` / `NOTICE` | Apache-2.0 license and A.I.M. Ecosystem trademark boundaries (`#189`–`#191`) |
 | `SOURCE.md` | This architectural pin |
-| `VERSION` / `CHANGELOG.md` | Sovereign version line |
+| `VERSION` / `joshua_os/VERSION` / `pyproject.toml` / `CHANGELOG.md` | Sovereign SemVer GA & PyPI Trusted Publishing version line |

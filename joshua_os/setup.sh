@@ -24,9 +24,10 @@ if [ "$OS_NAME" = "Linux" ] && command -v dpkg >/dev/null 2>&1; then
 fi
 
 # Python Venv
+PY_INIT="${PYTHON_BIN:-python3}"
 if [ ! -d "venv" ]; then
-    echo "[*] Creating Python Virtual Environment..."
-    python3 -m venv venv
+    echo "[*] Creating Python Virtual Environment ($PY_INIT)..."
+    "$PY_INIT" -m venv venv
 fi
 
 echo "[*] Installing Python dependencies..."

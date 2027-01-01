@@ -14,6 +14,16 @@ import sys
 from pathlib import Path
 
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+try:
+    from process_utils import run_cmd
+except ImportError:  # pragma: no cover - standalone bootstrap fallback
+    def run_cmd(cmd, *, timeout=300, **kwargs):
+        return subprocess.run(cmd, timeout=timeout, **kwargs)
+
+
 REPO_CLONE_URL = "https://github.com/BrianV1981/aim-joshua.git"
 RELEASES_LATEST_API_URL = "https://api.github.com/repos/BrianV1981/aim-joshua/releases/latest"
 _RELEASE_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
@@ -232,31 +242,32 @@ def build_engine_venv(os_dir: str, python_exe: str | None = None) -> str:
     req_file = os.path.join(os_dir_abs, "requirements.txt")
 
     if sys.platform.startswith("linux") and shutil.which("dpkg"):
-        chk = subprocess.run(["dpkg", "-s", "dbus-x11", "libdbus-1-dev"], capture_output=True)
+        chk = run_cmd(["dpkg", "-s", "dbus-x11", "libdbus-1-dev"], capture_output=True)
         if chk.returncode != 0 and shutil.which("sudo"):
-            sudo_chk = subprocess.run(["sudo", "-n", "true"], capture_output=True)
+            sudo_chk = run_cmd(["sudo", "-n", "true"], timeout=10, capture_output=True)
             if sudo_chk.returncode == 0 and shutil.which("apt-get"):
-                subprocess.run(["sudo", "apt-get", "update", "-qq"], check=False)
-                subprocess.run(
+                run_cmd(["sudo", "apt-get", "update", "-qq"], timeout=300, check=False)
+                run_cmd(
                     ["sudo", "apt-get", "install", "-y", "-qq", "dbus-x11", "libdbus-1-dev"],
+                    timeout=300,
                     check=False,
                 )
 
     if not os.path.isdir(venv_dir):
         print("    [*] Creating Python Virtual Environment...")
-        subprocess.run([py, "-m", "venv", venv_dir], check=True)
+        run_cmd([py, "-m", "venv", venv_dir], check=True)
     else:
         repair_venv_shebangs(os_dir_abs)
 
     venv_py = resolve_venv_python_path(os_dir_abs)
     print("    [*] Installing Python dependencies...")
-    subprocess.run([venv_py, "-m", "pip", "install", "-q", "--upgrade", "pip"], check=True)
+    run_cmd([venv_py, "-m", "pip", "install", "-q", "--upgrade", "pip"], check=True)
     dev_req_file = os.path.join(os_dir_abs, "requirements-dev.txt")
     has_tests_dir = os.path.isdir(os.path.join(os.path.dirname(os_dir_abs), "tests"))
     if has_tests_dir and os.path.isfile(dev_req_file):
-        subprocess.run([venv_py, "-m", "pip", "install", "-q", "-r", dev_req_file], check=True)
+        run_cmd([venv_py, "-m", "pip", "install", "-q", "-r", dev_req_file], check=True)
     elif os.path.isfile(req_file):
-        subprocess.run([venv_py, "-m", "pip", "install", "-q", "-r", req_file], check=True)
+        run_cmd([venv_py, "-m", "pip", "install", "-q", "-r", req_file], check=True)
     repair_venv_shebangs(os_dir_abs)
     return venv_py
 
@@ -272,15 +283,15 @@ def _copy_if_missing(src: Path, dst: Path, executable_on_posix: bool = False) ->
 
 def _git_init_main(target: Path) -> None:
     """Initialize a Git repository explicitly on branch 'main' across Git 2.28+ and legacy Git."""
-    res = subprocess.run(
+    res = run_cmd(
         ["git", "init", "-b", "main"],
         cwd=str(target),
         capture_output=True,
         text=True,
     )
     if res.returncode != 0:
-        subprocess.run(["git", "init"], cwd=str(target), check=True, capture_output=True)
-        subprocess.run(
+        run_cmd(["git", "init"], cwd=str(target), check=True, capture_output=True)
+        run_cmd(
             ["git", "symbolic-ref", "HEAD", "refs/heads/main"],
             cwd=str(target),
             check=True,
@@ -297,11 +308,11 @@ def _create_initial_scaffold_commit(target: Path) -> None:
     ]
     if not to_stage:
         return
-    subprocess.run(["git", "add", "--"] + to_stage, cwd=str(target), check=True, capture_output=True)
-    name_chk = subprocess.run(
+    run_cmd(["git", "add", "--"] + to_stage, cwd=str(target), check=True, capture_output=True)
+    name_chk = run_cmd(
         ["git", "config", "user.name"], cwd=str(target), capture_output=True, text=True
     )
-    email_chk = subprocess.run(
+    email_chk = run_cmd(
         ["git", "config", "user.email"], cwd=str(target), capture_output=True, text=True
     )
     git_cmd = ["git", "-c", "commit.gpgsign=false"]
@@ -310,7 +321,7 @@ def _create_initial_scaffold_commit(target: Path) -> None:
     if email_chk.returncode != 0 or not email_chk.stdout.strip():
         git_cmd += ["-c", "user.email=joshua@localhost"]
     git_cmd += ["commit", "-m", "chore: initialize J.O.S.H.U.A. workspace"]
-    subprocess.run(git_cmd, cwd=str(target), check=True, capture_output=True, text=True)
+    run_cmd(git_cmd, cwd=str(target), check=True, capture_output=True, text=True)
 
 
 def _provision_persona_tools_md(persona_name: str, target: Path, home: Path, src_root: Path) -> bool:
@@ -490,7 +501,7 @@ def install_project(
             if clone_ref:
                 clone_cmd += ["--branch", clone_ref]
             clone_cmd += [REPO_CLONE_URL, str(temp_clone)]
-            subprocess.run(clone_cmd, check=True, timeout=300)
+            run_cmd(clone_cmd, check=True, timeout=300)
             src_root = temp_clone
 
         src_os = src_root / "joshua_os"
@@ -631,7 +642,7 @@ def install_project(
                         shutil.copy2(trust_src, share_dir / "agy_workspace_trust.py")
                     wrapper_sh = dst_os / "scripts" / "install_agy_trust_wrapper.sh"
                     if wrapper_sh.is_file() and shutil.which("bash"):
-                        subprocess.run(["bash", str(wrapper_sh)], check=False)
+                        run_cmd(["bash", str(wrapper_sh)], timeout=60, check=False)
 
                 import agy_workspace_trust
 
@@ -652,7 +663,7 @@ def install_project(
             else:
                 alias_sh = dst_os / "link_cli_alias.sh"
                 if alias_sh.is_file() and shutil.which("bash"):
-                    subprocess.run(["bash", str(alias_sh), str(target), safe_alias], check=False)
+                    run_cmd(["bash", str(alias_sh), str(target), safe_alias], timeout=60, check=False)
 
         return target
     finally:

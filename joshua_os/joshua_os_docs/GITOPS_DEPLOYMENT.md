@@ -28,9 +28,9 @@ All code edits, tests, and surgical staging (`git add <specific-files>` + `git c
 
 ### Step 3: Safe Promotion (`aim promote`)
 From inside `workspace/issue-<id>`, run `../../aim promote` (POSIX) or `..\..\aim.ps1 promote` (Windows):
-1. **Clean-Worktree Gate:** `cmd_promote` checks `git status --porcelain` in both the worktree and root repository first, aborting with `rc=1` if any uncommitted or untracked files exist so `--force` worktree cleanup never destroys work.
-2. **Archive & Merge:** When `origin` is configured, `promote` fetches `origin`, fast-forwards `main`, pushes backup branch `archive-fix/issue-<id>-<timestamp>`, merges `fix/issue-<id>` into `main`, and pushes `origin/main`. In local-only repositories without `origin`, `promote` creates the local archive branch and merges into `main` locally.
-3. **Teardown:** Removes `workspace/issue-<id>` and deletes the merged local `fix/issue-<id>` branch.
+1. **Clean-Worktree Gate:** `cmd_promote` resolves the worktree root via `git rev-parse --show-toplevel` and checks `git status --porcelain` in both the worktree and root repository (`-uno`) first, aborting with `rc=1` if any uncommitted or untracked worktree files exist so `--force` worktree cleanup never destroys work.
+2. **Archive & Merge:** When `origin` is configured, `promote` fetches `origin`, fast-forwards the default branch (`main`/`master` resolved via exact ref match), creates and pushes backup ref `archive-fix/issue-<id>-<timestamp>` without checking out `archive-*` in `repo_root` (`#199`), merges `fix/issue-<id>` into the default branch, and pushes `origin`. In local-only repositories without `origin`, `promote` creates the local archive branch and merges locally.
+3. **Teardown:** Removes `workspace/issue-<id>` (even when invoked from a nested worktree subdirectory) and deletes the merged local `fix/issue-<id>` branch. Follow up with `./aim prune-remote --confirm --include-local` (which runs `git fetch --prune origin` and protects open PR branches up to `--limit 1000`, `#199`).
 
 ## 3. Batch Merge (`aim merge-batch`)
-When multiple `origin/fix/issue-*` branches are ready simultaneously, `./aim merge-batch [--push]` merges non-conflicting branches sequentially into the default branch.
+When multiple `origin/fix/issue-*` branches are ready simultaneously, `./aim merge-batch [--push] [--yes]` merges non-conflicting branches sequentially into the default branch and exits `1` if any branch encounters a merge conflict (`#199`).

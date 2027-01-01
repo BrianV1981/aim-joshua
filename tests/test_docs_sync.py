@@ -59,9 +59,68 @@ def test_cli_reference_covers_every_command():
         with open(path, encoding="utf-8", errors="ignore") as fh:
             documented.update(pattern.findall(fh.read()))
 
-    aliases = {"tui": "config"}
+    aliases = {"tui": "config", "pulse": "handoff", "project": "projects"}
     missing = sorted(c for c in commands if c not in documented and aliases.get(c) not in documented)
     assert not missing, f"CLI commands missing from docs: {missing}"
+
+    # Issue #200: TOOLS.md external registry must also cover all primary CLI commands
+    with open(os.path.join(AIM_ROOT, "TOOLS.md"), encoding="utf-8") as fh:
+        tools_text = fh.read()
+    tools_documented = set(pattern.findall(tools_text))
+    missing_in_tools = sorted(
+        c for c in commands if c not in tools_documented and aliases.get(c) not in tools_documented
+    )
+    assert not missing_in_tools, f"CLI commands missing from TOOLS.md: {missing_in_tools}"
+
+
+def test_documented_aim_commands_exist_in_parser_and_bootstrap_release_sync():
+    """#167 & #200: Every `./aim <cmd>` invocation in README/TOOLS/CONTRIBUTING/manuals exists in build_parser()."""
+    import sys
+
+    if CORE_DIR not in sys.path:
+        sys.path.insert(0, CORE_DIR)
+    import aim_cli
+
+    parser = aim_cli.build_parser()
+    valid_commands = set(aim_cli.COMMAND_HANDLERS.keys())
+    for action in parser._actions:
+        choices = getattr(action, "choices", None)
+        if isinstance(choices, dict):
+            valid_commands.update(choices.keys())
+
+    # Match explicit launcher invocations (`./aim <subcmd>`, `.\aim.ps1 <subcmd>`, `aim.cmd <subcmd>`)
+    invocation_re = re.compile(r"(?:\./aim|\.\\aim\.ps1|aim\.cmd)\s+([a-z][a-z0-9-]*)\b")
+    scan_files = [
+        os.path.join(AIM_ROOT, "README.md"),
+        os.path.join(AIM_ROOT, "TOOLS.md"),
+        os.path.join(AIM_ROOT, "CONTRIBUTING.md"),
+        os.path.join(AIM_ROOT, "RELEASE.md"),
+    ] + sorted(glob.glob(os.path.join(DOCS_DIR, "**", "*.md"), recursive=True))
+
+    unknown: list[str] = []
+    for fpath in scan_files:
+        rel = os.path.relpath(fpath, AIM_ROOT)
+        with open(fpath, encoding="utf-8", errors="ignore") as fh:
+            for lineno, line in enumerate(fh, 1):
+                for match in invocation_re.finditer(line):
+                    subcmd = match.group(1)
+                    if subcmd not in valid_commands:
+                        unknown.append(f"{rel}:{lineno}: unknown command '{subcmd}'")
+    assert not unknown, "Documented launcher commands missing from build_parser():\n" + "\n".join(unknown)
+
+    # BOOTSTRAP.md == templates/BOOTSTRAP.md parity + §8c A-Mail
+    with open(os.path.join(AIM_ROOT, "joshua_os", "BOOTSTRAP.md"), encoding="utf-8") as fh:
+        boot_os = fh.read()
+    with open(os.path.join(CORE_DIR, "templates", "BOOTSTRAP.md"), encoding="utf-8") as fh:
+        boot_tpl = fh.read()
+    assert boot_os == boot_tpl, "joshua_os/BOOTSTRAP.md and templates/BOOTSTRAP.md drifted"
+    assert "## 8c. THE A-MAIL PROTOCOL" in boot_os
+
+    # RELEASE.md documents all 5 version-stamped locations + default_lance
+    with open(os.path.join(AIM_ROOT, "RELEASE.md"), encoding="utf-8") as fh:
+        release_doc = fh.read()
+    for required_ref in ("VERSION", "joshua_os/VERSION", "pyproject.toml", "SCRIPT_MAP.md", "CHANGELOG.md", "default_lance"):
+        assert required_ref in release_doc, f"RELEASE.md missing {required_ref}"
 
 
 def test_default_lance_seed_synced_with_agents_and_manuals():

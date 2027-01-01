@@ -1,54 +1,52 @@
 # Release & Versioning Runbook
 
-## Single Source of Truth
-The version lives in exactly two places and **must match**:
+## Single Source of Truth (All 5 CI-Enforced Version Locations)
+Every SemVer release tag (`vX.Y.Z`) must keep all five version-stamped locations in lockstep:
 
-- `/VERSION` — prefixed form, e.g. `v1.8.0`
-- `/joshua_os/VERSION` — same value (a test enforces root ↔ engine parity)
-- `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.8.0`
+1. `/VERSION` — prefixed form, e.g. `v1.9.0`
+2. `/joshua_os/VERSION` — same prefixed value (`tests/test_cli.py` enforces root ↔ engine parity)
+3. `/pyproject.toml` → `[project] version` — bare PEP 440 form, e.g. `1.9.0` (`tests/test_packaging.py` & `.github/workflows/release.yml` enforce parity)
+4. `/joshua_os/joshua_os_docs/SCRIPT_MAP.md` (title line) & `/joshua_os/joshua_os_docs/*.md` manual version stamps — prefixed `v1.9.0` (`tests/test_docs_sync.py` enforces parity)
+5. `/CHANGELOG.md` — section header `## [vX.Y.Z] - YYYY-MM-DD` (`tests/test_cli.py::test_semver_ga_posture` enforces parity)
 
-`tests/test_packaging.py` and `.github/workflows/release.yml` both fail if the tag, `VERSION`, or `pyproject.toml` drift. The git tag must be `v<version>` (e.g. `v1.8.0`).
+Whenever `AGENTS.md` or any file under `joshua_os/joshua_os_docs/` changes, you **must** also re-bake `/joshua_os/assets/default_lance` before committing (`tests/test_docs_sync.py::test_default_lance_seed_synced_with_agents_and_manuals` enforces seed parity):
+```bash
+./joshua_os/venv/bin/python3 joshua_os/.aim_core/bootstrap_brain.py --seed-default-lance
+```
 
-## Scheme
+## Scheme & Lineage
 Semantic Versioning `MAJOR.MINOR.PATCH`:
 
 - **MAJOR** — breaking changes to CLI, config format, or MCP contract.
 - **MINOR** — backward-compatible features.
 - **PATCH** — backward-compatible fixes.
 
-Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the current lineage is `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0`.
+Versions only ever increase. `v1.4.0`–`v1.7.0` are historical tags from a pre-reset era (March 2026); the active SemVer GA lineage is `v1.0.0` → `v1.1.x` → `v1.2.1` → `v1.8.0` → **`v1.9.0`** (Apache-2.0 + `NOTICE`, published live on PyPI).
 
-**Why `v1.8.0`:** the first public PyPI release intentionally leaps from `v1.2.1` to `v1.8.0` so the published package is numerically above every legacy tag (`v1.7.0` included). This is a **MINOR** (backward-compatible feature) release, not a breaking one; the jump is a naming/ordering decision, recorded in `CHANGELOG.md` under `v1.8.0`. Do not reuse or lower a published version.
+**Why `v1.8.0` leaped from `v1.2.1`:** the inaugural public PyPI release intentionally stepped above legacy pre-reset tags (`v1.4.0`–`v1.7.0`) as a **MINOR** (backward-compatible) release, recorded in `CHANGELOG.md`. Do not reuse or lower a published version.
 
 ## Cutting a Release
-1. Bump both files to the same version:
-   - `VERSION` → `vX.Y.Z`
-   - `pyproject.toml` → `X.Y.Z`
-2. Update `CHANGELOG.md`.
-3. Commit and promote to `main` as usual (`./aim fix <id>` → `./aim promote --yes`).
-4. Tag and push:
+1. Inside an isolated worktree (`./aim fix <id>`), bump all 5 version locations (`VERSION`, `joshua_os/VERSION`, `pyproject.toml`, `joshua_os/joshua_os_docs/` stamps, and `CHANGELOG.md`) and re-bake `joshua_os/assets/default_lance`:
+   ```bash
+   ./joshua_os/venv/bin/python3 joshua_os/.aim_core/bootstrap_brain.py --seed-default-lance
+   ./joshua_os/venv/bin/python3 -m pytest tests/ -W error::DeprecationWarning
+   ```
+2. Commit and promote to `main` (`../../aim promote --yes`), then wait for **both** `.github/workflows/smoke-test.yml` (Ubuntu Python `3.10`/`3.12`, macOS `3.12`, Windows `3.12`, `ruff`, `pip-audit`) and `.github/workflows/gitleaks.yml` to pass on `main`.
+3. Tag and push:
    ```bash
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-5. `.github/workflows/release.yml` then:
-   - verifies tag == `VERSION` == `pyproject.toml`,
-   - builds sdist + wheel,
-   - runs `twine check`,
-   - publishes to PyPI via **Trusted Publishing** (OIDC, no API token),
-   - creates a GitHub Release with the artifacts.
+4. `.github/workflows/release.yml` automatically:
+   - verifies `GITHUB_REF_NAME == VERSION == joshua_os/VERSION == v<pyproject.toml>`,
+   - builds sdist, PEP 639 wheel (`LICENSE` + `NOTICE` bundled), and deterministic `release-assets/aim-joshua-vX.Y.Z.zip` (`git archive`),
+   - runs `twine check`, installs the built wheel into a clean temporary virtualenv, smoke-tests `aim --help` & `mcp_lancedb:main`, and runs the full `pytest` suite prior to publish (`#192`),
+   - publishes `dist/*` to PyPI via **Trusted Publishing** (OIDC, environment `pypi`, zero stored API tokens),
+   - generates `SHA256SUMS.txt` covering the wheel, sdist, and deterministic `.zip` archive (verified fail-closed by `aim update`, `#144`/`#192`), and creates/updates the GitHub Release idempotently.
+5. After PyPI publish succeeds, sync the local shared MCP engine (`./aim engine sync`).
 
-## One-Time PyPI Setup (Operator)
-1. Create a PyPI account at https://pypi.org (enable 2FA).
-2. Verify the project name `aim-joshua` is reserved by publishing once **or** via a pending publisher.
-3. Add a **Trusted Publisher** on PyPI with:
-   - Owner: `BrianV1981`
-   - Repository: `aim-joshua`
-   - Workflow: `release.yml`
-   - Environment: `pypi`
-4. In GitHub → Settings → Environments, create an environment named `pypi` (optionally require approval).
-
-Until these exist, the release workflow will fail at the publish step — that is safe and expected.
-
-## Package Name
-`aim-joshua` (PyPI normalizes `-`/`_`, so `aim-joshua` == `aim_joshua`). Console scripts: `aim` and `aim-joshua-mcp`.
+## Trusted Publisher Configuration (Active on PyPI)
+- **PyPI Project:** https://pypi.org/project/aim-joshua/
+- **Owner / Repo:** `BrianV1981` / `aim-joshua`
+- **Workflow / Environment:** `release.yml` / `pypi` (OIDC `id-token: write`)
+- **Console Entrypoints:** `aim` (`aim_cli:main`) and `aim-joshua-mcp` (`mcp_lancedb:main`)

@@ -94,6 +94,8 @@ def test_aim_config_no_os_system_deepcopy_missing_config_and_ctrl_c_safety(tmp_p
     import aim_config
 
     for py_file in Path(REPO_ROOT, "joshua_os").rglob("*.py"):
+        if "venv" in py_file.parts or "archive" in py_file.parts:
+            continue
         src = py_file.read_text(encoding="utf-8")
         assert "os.system(" not in src, f"os.system() still present in {py_file}"
 

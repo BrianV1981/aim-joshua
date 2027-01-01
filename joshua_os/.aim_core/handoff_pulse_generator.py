@@ -129,7 +129,7 @@ def generate_handoff_pulse(explicit_session_id=None) -> int:
         latest_transcript = raw_files[0]
         if len(raw_files) > 1:
             try:
-                with open(latest_transcript, "r") as f:
+                with open(latest_transcript, "r", encoding="utf-8", errors="replace") as f:
                     n = sum(1 for line in f if line.strip())
                 if n < 5:
                     print(

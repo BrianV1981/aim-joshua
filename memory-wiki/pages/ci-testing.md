@@ -20,10 +20,10 @@ J.O.S.H.U.A. automates high-risk git operations like `aim promote` through dynam
 - **Dynamic Sandboxing:** E2E tests (like `test_promote_integration.py`) use pytest's `tmp_path` fixture to dynamically instantiate a bare "origin" git repository and a localized "clone".
 - **Mocking User Input:** Critical `stdin` interventions required by Sovereign agents (such as the explicit 'yes/no' manual confirmations for promoting branches to main) are hot-patched dynamically in python (e.g., overriding `builtins.input`).
 
-## 3. GitHub Actions & Secrets Scanning
-The Continuous Integration pipeline enforces strict safety rules on every pull request or push to the main branch.
-- **Smoke Tests:** The `.github/workflows/smoke-test.yml` pipeline handles Python dependency setups, CLI sanity checks, LanceDB validations, and native Pytest execution.
-- **Secrets Scanning:** To prevent catastrophic access token bleed in a fully autonomous agentic system, a strict `.github/workflows/gitleaks.yml` workflow is enabled to scan the repository using `gitleaks` prior to any code integration.
+## 3. GitHub Actions, Multi-OS / Python Matrix, Lint & Vulnerability Gates (`#146`, `#163`, `#164`, `#200`)
+The Continuous Integration pipeline enforces strict quality and supply-chain gates (`permissions: contents: read`) across `main`, `fix/**`, `feature/**`, and pull requests:
+- **Multi-OS & Python `3.10`/`3.12` Matrix (`smoke-test.yml`):** Executes across `ubuntu-latest` (Python `3.10` & `3.12`), `macos-latest` (`3.12`), and `windows-latest` (`3.12`) with `actions/setup-python` pip wheel caching, `ruff check --select F821,E722 joshua_os tests` (`target-version = "py310"`), `pip-audit -r joshua_os/requirements.txt` (with JSON report artifact upload), real CLI smoke checks (`./aim`, `.\aim.ps1`, `aim.cmd`), and full `pytest -W error::DeprecationWarning` (`185+` tests).
+- **Full-History Secrets Scanning (`gitleaks.yml`):** Runs `gitleaks` (`fetch-depth: 0`) on `main`, `master`, `fix/**`, `feature/**`, pull requests, manual `workflow_dispatch`, and a weekly scheduled audit (`0 6 * * 1`).
 
 ## 4. Offline Environment Blindspots (CI vs Local)
 When tests run in GitHub Actions, they often run in an offline or unconfigured environment relative to the developer's machine.

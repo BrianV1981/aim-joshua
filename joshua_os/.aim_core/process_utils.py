@@ -19,6 +19,11 @@ DEFAULT_TIMEOUTS: dict[str, int] = {
     "pip": 900,
     "pip3": 900,
     "uv": 900,
+    "venv": 300,
+    "tmux": 15,
+    "dpkg": 30,
+    "icacls": 30,
+    "codex": 120,
 }
 FALLBACK_TIMEOUT: int = 120
 
@@ -26,7 +31,7 @@ _UNSET = object()
 
 
 def _command_tool_name(cmd: Sequence[str] | str) -> str:
-    """Return a normalized lowercase tool name for timeout lookup."""
+    """Return a normalized lowercase tool name for timeout lookup (#149, #200)."""
     if isinstance(cmd, str):
         parts = cmd.strip().split()
     else:
@@ -40,11 +45,14 @@ def _command_tool_name(cmd: Sequence[str] | str) -> str:
             base = base[: -len(ext)]
             break
 
-    # Detect `python -m pip ...` invocations as pip (900s default).
-    if base.startswith("python") and len(parts) >= 3 and parts[1] == "-m":
-        mod = parts[2].lower()
-        if mod in DEFAULT_TIMEOUTS:
-            return mod
+    # Detect `python -m pip ...` and Windows `py -3 -m pip ...` invocations as pip/venv (#200).
+    if base.startswith("python") or base == "py":
+        for idx in range(1, len(parts) - 1):
+            if parts[idx] == "-m":
+                mod = parts[idx + 1].lower()
+                if mod in DEFAULT_TIMEOUTS:
+                    return mod
+                break
     return base
 
 
