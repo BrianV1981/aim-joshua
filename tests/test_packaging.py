@@ -105,3 +105,4 @@ def test_release_workflow_generates_install_and_sha256_release_notes():
     assert "https://github.com/BrianV1981/aim-ecosystem" in workflow
     assert "--notes-file RELEASE_NOTES.md" in workflow
     assert "--generate-notes" not in workflow
+    assert "ln -sfn /tmp/release-verify-venv joshua_os/venv" in workflow

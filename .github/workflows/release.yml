@@ -54,6 +54,8 @@ jobs:
             -o "release-assets/aim-joshua-${GITHUB_REF_NAME}.zip" "$GITHUB_REF_NAME"
 
       - name: Verify clean-venv wheel entrypoints and run full Pytest suite
+        env:
+          PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
         run: |
           python -m venv /tmp/release-verify-venv
           /tmp/release-verify-venv/bin/python -m pip install --upgrade pip
@@ -61,7 +63,9 @@ jobs:
           /tmp/release-verify-venv/bin/python -m pip install --no-deps dist/*.whl
           /tmp/release-verify-venv/bin/aim --help
           /tmp/release-verify-venv/bin/python -c "import mcp_lancedb; assert callable(mcp_lancedb.main)"
+          ln -sfn /tmp/release-verify-venv joshua_os/venv
           /tmp/release-verify-venv/bin/python -m pytest tests/ -W error::DeprecationWarning
+          rm -f joshua_os/venv
 
       - name: Upload PyPI build artifacts
         uses: actions/upload-artifact@v4
@@ -103,6 +107,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download GitHub Release assets
         uses: actions/download-artifact@v4
