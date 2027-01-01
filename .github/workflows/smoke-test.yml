@@ -56,10 +56,10 @@ jobs:
         run: |
           python -c "import sys; sys.path.insert(0, 'joshua_os/.aim_core'); import bootstrap_install; bootstrap_install.build_engine_venv('joshua_os')"
 
-      - name: Run Ruff lint gate (F821, E722 & Python 3.10 syntax)
+      - name: Run Ruff lint gate (conservative critical ruleset & Python 3.10 syntax)
         if: runner.os != 'Windows'
         run: |
-          ./joshua_os/venv/bin/python3 -m ruff check --select F821,E722 joshua_os tests
+          ./joshua_os/venv/bin/python3 -m ruff check joshua_os tests benchmarks
 
       - name: Run pip-audit dependency vulnerability scan
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
@@ -100,8 +100,27 @@ jobs:
           .\aim.ps1 demo --offline
           cmd /c "aim.cmd doctor"
 
-      - name: Run Pytest (POSIX)
-        if: runner.os != 'Windows'
+      - name: Run Pytest with Coverage Gate (Primary Linux 3.12)
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          ./joshua_os/venv/bin/python3 -m pytest tests/ \
+            --cov=joshua_os/.aim_core \
+            --cov=joshua_os/handoff \
+            --cov-report=term \
+            --cov-report=xml \
+            --cov-fail-under=52 \
+            -W error::DeprecationWarning
+
+      - name: Upload coverage XML report
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+
+      - name: Run Pytest (POSIX Secondary Legs)
+        if: runner.os != 'Windows' && !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12')
         run: |
           ./joshua_os/venv/bin/python3 -m pytest tests/ -W error::DeprecationWarning
 

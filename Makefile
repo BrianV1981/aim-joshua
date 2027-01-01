@@ -18,4 +18,4 @@ test:
 	$(PYTHON) -m pytest tests/ -W error::DeprecationWarning
 
 lint:
-	$(PYTHON) -m ruff check --select F821,E722 joshua_os tests benchmarks
+	$(PYTHON) -m ruff check joshua_os tests benchmarks
