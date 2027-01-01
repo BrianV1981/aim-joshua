@@ -22,7 +22,11 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
 * **`aim index [--dir <path>] [--allow-lexical-only] [--reembed]`**
   * *Usage:* Incrementally indexes `AGENTS.md`, `joshua_os/joshua_os_docs/`, and `memory-wiki/` (or `--dir <path>`) into `joshua_os/memory_lance`, preserving cached 768-dim vectors keyed by `(session_id, sha256, provider:model)` for unchanged chunks. Offline or partial-failure runs **abort before mutating LanceDB and exit `1`**; pass `--allow-lexical-only` for intentional FTS-only indexing (#156, #195) or `--reembed` (`--rebuild`) to regenerate all vectors when switching embedding models (#157, #195).
 * **`aim stats [--days N] [--project <name>] [--json]`**
-  * *Usage:* Aggregates privacy-safe MCP and CLI retrieval telemetry across `~/.aim/mcp_calls.jsonl` and rotated `.prev` logs (override `AIM_TELEMETRY_PATH`; disable with `AIM_NO_TELEMETRY=1`): total calls by channel, hit rate, latency median/p95, and per-project usage (#177, #200).
+  * *Usage:* Aggregates privacy-safe MCP, CLI, and hook retrieval telemetry across `~/.aim/mcp_calls.jsonl` and rotated `.prev` logs (override `AIM_TELEMETRY_PATH`; disable with `AIM_NO_TELEMETRY=1`): total calls by channel, hit rate, latency median/p95, and per-project usage (#177, #200).
+* **`aim recall-hook [--prompt "<text>"] [--top-k 3] [--min-score 0.55] [--max-chars 1800] [--timeout-ms 150] [--hybrid] [--json]`**
+  * *Usage:* Fast, fail-closed, lexical-first prompt-submit auto-recall hook accepting `--prompt` or `UserPromptSubmit` JSON on `stdin`. Injects `<aim-auto-recall>` snippets when high-confidence project memory matches and emits `0` bytes + `rc=0` on short/trivial prompts, slash commands, missing project DB, timeouts, or `AIM_NO_AUTO_RECALL=1` (#185).
+* **`aim hooks {install-recall|status} [--harness agy|claude|codex|opencode|all|auto] [--uninstall] [--dry-run]`**
+  * *Usage:* Non-destructively registers, inspects, or removes the opt-in `aim-recall-hook` prompt-submit hook across detected harnesses while preserving all third-party hooks (#185).
 
 ## 3. Checkpoints, Handoffs & Session Notebook
 * **`aim-memory-wiki` (Skill — Mid-Session "Save Game")**

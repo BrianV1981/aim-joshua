@@ -1144,9 +1144,11 @@ from cli_memory import (
     cmd_bake,
     cmd_clean,
     cmd_exchange,
+    cmd_hooks,
     cmd_jack_in,
     cmd_purge,
     cmd_recall,
+    cmd_recall_hook,
     cmd_search_sessions,
     cmd_sessions,
     cmd_stats,
@@ -2084,6 +2086,40 @@ def build_parser() -> argparse.ArgumentParser:
     stats_parser.add_argument("--project", type=str, default=None, help="Filter by project basename")
     stats_parser.add_argument("--json", action="store_true", help="Emit aggregated stats as JSON")
 
+    rh_parser = subparsers.add_parser(
+        "recall-hook",
+        help="Fast lexical-first prompt-submit auto-recall hook (#185)",
+    )
+    rh_parser.add_argument("--prompt", type=str, default=None, help="User prompt (or hook JSON on stdin)")
+    rh_parser.add_argument("--top-k", type=int, default=3, help="Max high-confidence snippets (default: 3)")
+    rh_parser.add_argument("--min-score", type=float, default=0.55, help="Min normalized relevance score (default: 0.55)")
+    rh_parser.add_argument("--max-chars", type=int, default=1800, help="Hard character cap (default: 1800)")
+    rh_parser.add_argument("--timeout-ms", type=int, default=150, help="Query execution timeout in ms (default: 150)")
+    rh_parser.add_argument("--hybrid", action="store_true", help="Opt into hybrid vector + BM25 scoring")
+    rh_parser.add_argument("--json", action="store_true", help="Emit JSON output when hits qualify")
+    rh_parser.add_argument("--format", choices=("text", "json", "agy"), default="text", help="Output envelope")
+
+    hooks_parser = subparsers.add_parser(
+        "hooks",
+        help="Manage opt-in prompt-submit recall hooks across harnesses (#185)",
+    )
+    hooks_sub = hooks_parser.add_subparsers(dest="hooks_command")
+    hooks_inst = hooks_sub.add_parser(
+        "install-recall",
+        help="Non-destructively install or uninstall aim-recall-hook across harnesses",
+    )
+    hooks_inst.add_argument(
+        "--harness",
+        default="auto",
+        help="Target harness: agy|claude|codex|opencode|all|auto",
+    )
+    hooks_inst.add_argument("--uninstall", action="store_true", help="Remove aim-recall-hook cleanly")
+    hooks_inst.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+    hooks_inst.add_argument("--home", default=None, help="Override HOME directory")
+    hooks_stat = hooks_sub.add_parser("status", help="Inspect recall hook installation status")
+    hooks_stat.add_argument("--home", default=None, help="Override HOME directory")
+    hooks_stat.add_argument("--json", action="store_true", help="Output JSON status")
+
     push_parser = subparsers.add_parser("push", help="Semantic version bump, commit tracked changes, and push")
     push_parser.add_argument("message")
     push_parser.add_argument(
@@ -2123,6 +2159,8 @@ COMMAND_HANDLERS = {
     "opencode-blackbox": cmd_opencode_blackbox,
     "audit": cmd_audit,
     "recall": cmd_recall,
+    "recall-hook": cmd_recall_hook,
+    "hooks": cmd_hooks,
     "sessions": cmd_sessions,
     "search-sessions": cmd_search_sessions,
     "stats": cmd_stats,
@@ -2156,7 +2194,8 @@ def _ensure_utf8_stdio() -> None:
 
 def main():
     _ensure_utf8_stdio()
-    ensure_hooks_mapped()
+    if not (len(sys.argv) > 1 and sys.argv[1] == "recall-hook"):
+        ensure_hooks_mapped()
     parser = build_parser()
 
     if len(sys.argv) == 1:

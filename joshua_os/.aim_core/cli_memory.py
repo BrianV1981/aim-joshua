@@ -64,6 +64,57 @@ def cmd_stats(args):
         print(format_stats_report(summary, days=days, project=project, telemetry_path=tpath))
 
 
+def cmd_recall_hook(args):
+    """In-process fast lexical-first prompt-submit auto-recall hook (#185)."""
+    from recall_hook import run_recall_hook
+
+    fwd: list[str] = []
+    if getattr(args, "prompt", None) is not None:
+        fwd += ["--prompt", args.prompt]
+    if getattr(args, "top_k", None) is not None:
+        fwd += ["--top-k", str(args.top_k)]
+    if getattr(args, "min_score", None) is not None:
+        fwd += ["--min-score", str(args.min_score)]
+    if getattr(args, "max_chars", None) is not None:
+        fwd += ["--max-chars", str(args.max_chars)]
+    if getattr(args, "timeout_ms", None) is not None:
+        fwd += ["--timeout-ms", str(args.timeout_ms)]
+    if getattr(args, "hybrid", False):
+        fwd.append("--hybrid")
+    if getattr(args, "json", False):
+        fwd.append("--json")
+    if getattr(args, "format", None):
+        fwd += ["--format", args.format]
+    rc = run_recall_hook(fwd)
+    if rc:
+        sys.exit(rc)
+
+
+def cmd_hooks(args):
+    """Manage opt-in J.O.S.H.U.A. harness hooks (#185)."""
+    from recall_hook import run_hooks_cli
+
+    action = getattr(args, "hooks_command", None) or "status"
+    fwd = [action]
+    if action == "install-recall":
+        if getattr(args, "harness", None):
+            fwd += ["--harness", args.harness]
+        if getattr(args, "uninstall", False):
+            fwd.append("--uninstall")
+        if getattr(args, "dry_run", False):
+            fwd.append("--dry-run")
+        if getattr(args, "home", None):
+            fwd += ["--home", args.home]
+    elif action == "status":
+        if getattr(args, "home", None):
+            fwd += ["--home", args.home]
+        if getattr(args, "json", False):
+            fwd.append("--json")
+    rc = run_hooks_cli(fwd)
+    if rc:
+        sys.exit(rc)
+
+
 def cmd_clean(args):
     """Dispatches to maintenance.py to clean rolling archive and compact LanceDB."""
     clean_args = []
