@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -72,13 +74,37 @@ def _load_settings(settings_file: Optional[Path] = None, *, for_write: bool = Fa
         return {"trustedWorkspaces": []}
 
 
+def _atomic_write_json_preserving(path: Path, data: dict, *, default_mode: int = 0o600) -> None:
+    target = Path(os.path.realpath(path)) if path.is_symlink() else path
+    mode = default_mode
+    if target.exists():
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode) or default_mode
+        except OSError:
+            mode = default_mode
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_str = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        try:
+            os.chmod(tmp_str, mode)
+        except OSError:
+            pass
+        os.replace(tmp_str, target)
+    except Exception:
+        if os.path.exists(tmp_str):
+            try:
+                os.unlink(tmp_str)
+            except OSError:
+                pass
+        raise
+
+
 def _save_settings(data: dict, settings_file: Optional[Path] = None) -> None:
     sf = settings_file or SETTINGS_PATH
-    sf.parent.mkdir(parents=True, exist_ok=True)
-    # atomic write
-    tmp = sf.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, sf)
+    _atomic_write_json_preserving(sf, data, default_mode=0o600)
 
 
 def list_trusted_workspaces() -> List[str]:
@@ -195,9 +221,7 @@ def _sync_legacy_trusted_folders(path: str) -> None:
             except Exception:
                 return
     data[str(Path(path).resolve())] = "TRUST_FOLDER"
-    tmp = legacy_file.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, legacy_file)
+    _atomic_write_json_preserving(legacy_file, data, default_mode=0o600)
 
 
 def pane_shows_trust_prompt(text: str) -> bool:

@@ -15,7 +15,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -23,7 +25,10 @@ from typing import Iterable
 try:
     import tomllib  # Python 3.11+
 except ImportError:  # pragma: no cover
-    tomllib = None  # type: ignore
+    try:
+        import tomli as tomllib  # type: ignore
+    except ImportError:
+        tomllib = None  # type: ignore
 
 
 SERVER_NAME = "search_lancedb"
@@ -97,15 +102,44 @@ def _load_json_dict(path: Path) -> dict:
     return data
 
 
+def _write_text_atomic(path: Path, content: str, *, default_mode: int = 0o600) -> None:
+    """Atomically write UTF-8 text while preserving dotfile symlinks and file permissions."""
+    target = Path(os.path.realpath(path)) if path.is_symlink() else path
+    mode = default_mode
+    if target.exists():
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode) or default_mode
+        except OSError:
+            mode = default_mode
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_str = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        try:
+            os.chmod(tmp_str, mode)
+        except OSError as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("register_mcp._write_text_atomic.chmod", exc)
+        os.replace(tmp_str, target)
+    except Exception:
+        if os.path.exists(tmp_str):
+            try:
+                os.unlink(tmp_str)
+            except OSError as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("register_mcp._write_text_atomic.cleanup", exc)
+        raise
+
+
 def _write_json_atomic(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    _write_text_atomic(path, json.dumps(data, indent=2) + "\n", default_mode=0o600)
 
 
 def _upsert_standard_mcp_json(path: Path, venv_py: str, mcp_script: str, force: bool = False) -> bool:
-    """Update `{"mcpServers": {"search_lancedb": {"command": ..., "args": [...]}}}`."""
+    """Update `{"mcpServers": {"search_lancedb": {"command": ..., "args": [...]}}}` while preserving extra user keys (#151)."""
     try:
         data = _load_json_dict(path)
     except CorruptJsonConfigError as exc:
@@ -122,18 +156,18 @@ def _upsert_standard_mcp_json(path: Path, venv_py: str, mcp_script: str, force: 
         ex_args = existing.get("args") or []
         ex_script = ex_args[0] if isinstance(ex_args, list) and ex_args else None
         if _is_healthy_existing_entry(ex_cmd, ex_script):
-            return False
+            return True
 
-    servers[SERVER_NAME] = {
-        "command": venv_py,
-        "args": [mcp_script],
-    }
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    merged["command"] = venv_py
+    merged["args"] = [mcp_script]
+    servers[SERVER_NAME] = merged
     _write_json_atomic(path, data)
     return True
 
 
 def _upsert_opencode_json(path: Path, venv_py: str, mcp_script: str, force: bool = False) -> bool:
-    """Update OpenCode `{"mcp": {"search_lancedb": {"type": "local", "command": [...], "enabled": true}}}`."""
+    """Update OpenCode `{"mcp": {"search_lancedb": ...}}` while preserving extra user keys (#151)."""
     try:
         data = _load_json_dict(path)
     except CorruptJsonConfigError as exc:
@@ -151,13 +185,14 @@ def _upsert_opencode_json(path: Path, venv_py: str, mcp_script: str, force: bool
         ex_cmd_list = existing.get("command") or []
         if isinstance(ex_cmd_list, list) and len(ex_cmd_list) >= 2:
             if _is_healthy_existing_entry(str(ex_cmd_list[0]), str(ex_cmd_list[1])):
-                return False
+                return True
 
-    mcp_map[SERVER_NAME] = {
-        "type": "local",
-        "command": [venv_py, mcp_script],
-        "enabled": True,
-    }
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    merged["type"] = merged.get("type") or "local"
+    merged["command"] = [venv_py, mcp_script]
+    if "enabled" not in merged:
+        merged["enabled"] = True
+    mcp_map[SERVER_NAME] = merged
     _write_json_atomic(path, data)
     return True
 
@@ -165,6 +200,18 @@ def _upsert_opencode_json(path: Path, venv_py: str, mcp_script: str, force: bool
 _TOML_SECTION_RE = re.compile(
     r"(?ms)^\[mcp_servers\.search_lancedb\]\s*\n.*?(?=^\[|\Z)"
 )
+
+
+def _parse_toml_string_token(token: str) -> str | None:
+    raw = token.strip()
+    if raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+        return raw[1:-1]
+    if raw.startswith('"') and raw.endswith('"'):
+        try:
+            return json.loads(raw)
+        except Exception:
+            return None
+    return None
 
 
 def _extract_existing_toml_entry(text: str) -> tuple[str | None, str | None]:
@@ -177,6 +224,7 @@ def _extract_existing_toml_entry(text: str) -> tuple[str | None, str | None]:
                 args = entry.get("args") or []
                 script = args[0] if isinstance(args, list) and args else None
                 return (str(cmd) if cmd else None, str(script) if script else None)
+            return None, None
         except Exception as exc:
             from aim_logging import log_swallowed
 
@@ -186,15 +234,14 @@ def _extract_existing_toml_entry(text: str) -> tuple[str | None, str | None]:
     if not m:
         return None, None
     block = m.group(0)
-    cmd_m = re.search(r'^\s*command\s*=\s*(".*?")', block, re.M)
-    args_m = re.search(r"^\s*args\s*=\s*(\[.*?\])", block, re.M)
-    try:
-        cmd = json.loads(cmd_m.group(1)) if cmd_m else None
-        args_list = json.loads(args_m.group(1)) if args_m else []
-        script = args_list[0] if args_list else None
-        return cmd, script
-    except Exception:
-        return None, None
+    cmd_m = re.search(r"""^\s*command\s*=\s*(".*?"|'.*?')""", block, re.M)
+    args_m = re.search(r"(?s)^\s*args\s*=\s*\[(.*?)\]", block, re.M)
+    cmd = _parse_toml_string_token(cmd_m.group(1)) if cmd_m else None
+    script = None
+    if args_m:
+        first_arg = args_m.group(1).split(",", 1)[0].strip()
+        script = _parse_toml_string_token(first_arg)
+    return cmd, script
 
 
 def _upsert_toml_mcp_section(
@@ -205,32 +252,64 @@ def _upsert_toml_mcp_section(
     include_enabled: bool = False,
     force: bool = False,
 ) -> bool:
-    """Update `[mcp_servers.search_lancedb]` in Grok or Codex `config.toml`."""
+    """Update `[mcp_servers.search_lancedb]` in Grok or Codex `config.toml` safely across Windows & POSIX (#194, #151)."""
     existing_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if existing_text.strip() and tomllib is not None:
+        try:
+            tomllib.loads(existing_text)
+        except Exception as exc:
+            print(f"[WARN] Skipping TOML MCP registration (corrupt TOML preserved): {path}: {exc}", file=sys.stderr)
+            return False
+
     if not force and existing_text:
         ex_cmd, ex_script = _extract_existing_toml_entry(existing_text)
         if _is_healthy_existing_entry(ex_cmd, ex_script):
-            return False
+            return True
+
+    preserved_lines: list[str] = []
+    has_enabled_key = False
+    section_match = _TOML_SECTION_RE.search(existing_text)
+    if section_match:
+        body_lines = section_match.group(0).splitlines()[1:]
+        skip_multiline_args = False
+        for raw_line in body_lines:
+            stripped = raw_line.strip()
+            if skip_multiline_args:
+                if "]" in stripped:
+                    skip_multiline_args = False
+                continue
+            if re.match(r"^command\s*=", stripped):
+                continue
+            if re.match(r"^args\s*=", stripped):
+                if "[" in stripped and "]" not in stripped:
+                    skip_multiline_args = True
+                continue
+            if re.match(r"^enabled\s*=", stripped):
+                has_enabled_key = True
+            preserved_lines.append(raw_line)
+        while preserved_lines and not preserved_lines[-1].strip():
+            preserved_lines.pop()
 
     lines = [
         f"[mcp_servers.{SERVER_NAME}]",
         f"command = {json.dumps(venv_py)}",
         f"args = [{json.dumps(mcp_script)}]",
     ]
-    if include_enabled:
+    if include_enabled and not has_enabled_key:
         lines.append("enabled = true")
+    lines.extend(preserved_lines)
     new_block = "\n".join(lines) + "\n"
 
-    if _TOML_SECTION_RE.search(existing_text):
-        updated_text = _TOML_SECTION_RE.sub(new_block, existing_text, count=1)
+    if section_match:
+        if existing_text[section_match.end() :]:
+            new_block += "\n"
+        # Use callable replacement so re.sub never collapses Windows '\\' escapes (#194).
+        updated_text = _TOML_SECTION_RE.sub(lambda _: new_block, existing_text, count=1)
     else:
         sep = "" if (not existing_text or existing_text.endswith("\n\n")) else ("\n" if existing_text.endswith("\n") else "\n\n")
         updated_text = existing_text + sep + new_block
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(updated_text, encoding="utf-8")
-    os.replace(tmp, path)
+    _write_text_atomic(path, updated_text, default_mode=0o600)
     return True
 
 
@@ -295,30 +374,27 @@ def register_all_harnesses(
 
     for h in target_list:
         key = h.strip().lower()
+        ok = False
         if key == "agy":
             cfg_path = home / ".gemini" / "config" / "mcp_config.json"
-            _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
-            registered.append("agy")
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
         elif key == "grok":
             cfg_path = home / ".grok" / "config.toml"
-            _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=True, force=force)
-            registered.append("grok")
+            ok = _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=True, force=force)
         elif key == "codex":
             cfg_path = home / ".codex" / "config.toml"
-            _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=False, force=force)
-            registered.append("codex")
+            ok = _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=False, force=force)
         elif key == "opencode":
             cfg_path = home / ".config" / "opencode" / "opencode.json"
-            _upsert_opencode_json(cfg_path, venv_py, mcp_script, force=force)
-            registered.append("opencode")
+            ok = _upsert_opencode_json(cfg_path, venv_py, mcp_script, force=force)
         elif key == "cursor":
             cfg_path = home / ".cursor" / "mcp.json"
-            _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
-            registered.append("cursor")
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
         elif key == "claude":
             cfg_path = home / ".claude.json"
-            _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
-            registered.append("claude")
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
+        if ok:
+            registered.append(key)
 
     if engine_root and registered:
         _write_registration_marker(engine_root, venv_py, mcp_script, registered)
@@ -353,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import aim_engine
 
-            candidate = aim_engine.engine_root()
+            candidate = aim_engine.engine_root(home_dir=args.home)
             if aim_engine.is_installed(candidate):
                 engine_root = candidate
         except Exception:

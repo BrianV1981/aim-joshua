@@ -485,6 +485,7 @@ def install_project(
         register_mcp.register_all_harnesses(
             project_root=str(target),
             home_dir=str(home) if home_dir else None,
+            force=bool(engine_root),
             detect_path_binaries=(home_dir is None),
             engine_root=engine_root,
         )

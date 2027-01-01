@@ -254,7 +254,7 @@ def install_engine(
     staging_os = os.path.join(staging_root, "joshua_os")
 
     stamp_path = os.path.join(dest_root, REQUIREMENTS_STAMP)
-    requirements = os.path.join(dest_os, "requirements.txt")
+    requirements = os.path.join(source, "requirements.txt")
     wanted_hash = _requirements_hash(requirements)
     have_venv = bool(venv_python_path(dest_root))
     rebuild = build and (force or not have_venv or _read_text(stamp_path) != wanted_hash)

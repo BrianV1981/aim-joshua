@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import os
 import json
+import stat
 import subprocess
 import shutil
 import sys
 import re
+import tempfile
 from datetime import datetime
 
 # --- CONFIG BOOTSTRAP ---
@@ -278,12 +280,33 @@ def register_hooks(is_light_mode=False):
             if not isinstance(settings.get("hooks"), dict):
                 settings["hooks"] = {}
 
-            # Enforce global Memory Boundary Marker for A.I.M. Isolation
+            # Enforce Memory Boundary Marker while preserving user-configured context filenames (#194)
             if not isinstance(settings.get("context"), dict):
                 settings["context"] = {}
-            settings["context"]["memoryBoundaryMarkers"] = ["AGENTS.md", ".git"]
-            settings["context"]["discoveryMaxDirs"] = 0
-            settings["context"]["fileName"] = ["AGENTS.md"]
+            existing_markers = settings["context"].get("memoryBoundaryMarkers")
+            if isinstance(existing_markers, list) and existing_markers:
+                merged_markers = list(existing_markers)
+                for req_m in ("AGENTS.md", ".git"):
+                    if req_m not in merged_markers:
+                        merged_markers.insert(0, req_m)
+                settings["context"]["memoryBoundaryMarkers"] = merged_markers
+            else:
+                settings["context"]["memoryBoundaryMarkers"] = ["AGENTS.md", ".git"]
+            settings["context"].setdefault("discoveryMaxDirs", 0)
+            existing_fnames = settings["context"].get("fileName")
+            if isinstance(existing_fnames, list) and existing_fnames:
+                merged_fnames = list(existing_fnames)
+                if "AGENTS.md" not in merged_fnames:
+                    merged_fnames.insert(0, "AGENTS.md")
+                settings["context"]["fileName"] = merged_fnames
+            elif isinstance(existing_fnames, str) and existing_fnames.strip():
+                settings["context"]["fileName"] = (
+                    ["AGENTS.md"]
+                    if existing_fnames.strip() == "AGENTS.md"
+                    else ["AGENTS.md", existing_fnames.strip()]
+                )
+            else:
+                settings["context"]["fileName"] = ["AGENTS.md"]
 
             router_dest = os.path.join(os.path.dirname(settings_path), "aim_router.py")
             if os.path.exists(router_src):
@@ -327,11 +350,34 @@ def register_hooks(is_light_mode=False):
                         entry["matcher"] = h[2]
                     settings["hooks"][event].append({"hooks": [entry]})
 
-            tmp_settings = settings_path + ".tmp"
-            with open(tmp_settings, "w", encoding="utf-8") as f:
-                json.dump(settings, f, indent=2)
-                f.write("\n")
-            os.replace(tmp_settings, settings_path)
+            real_settings = os.path.realpath(settings_path) if os.path.islink(settings_path) else settings_path
+            existing_mode = 0o600
+            if os.path.exists(real_settings):
+                try:
+                    existing_mode = stat.S_IMODE(os.stat(real_settings).st_mode) or 0o600
+                except OSError:
+                    existing_mode = 0o600
+            fd, tmp_settings = tempfile.mkstemp(
+                dir=os.path.dirname(os.path.abspath(real_settings)),
+                prefix=f".{os.path.basename(real_settings)}.",
+                suffix=".tmp",
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(settings, f, indent=2)
+                    f.write("\n")
+                try:
+                    os.chmod(tmp_settings, existing_mode)
+                except OSError:
+                    pass
+                os.replace(tmp_settings, real_settings)
+            except Exception:
+                if os.path.exists(tmp_settings):
+                    try:
+                        os.unlink(tmp_settings)
+                    except OSError:
+                        pass
+                raise
 
         print("[OK] Hooks registered via Universal Router.")
     except Exception as e:
