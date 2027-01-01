@@ -1,4 +1,4 @@
--r requirements.txt
+-r requirements.lock
 build>=1.2.0
 pytest>=8.0.0
 pytest-cov>=5.0.0

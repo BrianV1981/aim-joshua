@@ -165,7 +165,7 @@ def ingest_locomo_corpus(
             embed_fn=embed_fn,
         )
         vb = VectorBackend(path=str(db_dir))
-        vb.upsert_fragments(frags, compact_immediate=True)
+        vb.upsert_fragments(frags, compact_immediate=False)
         invalidate_vector_backend_cache(str(db_dir))
         manifest[sample_id] = {
             "db_path": str(db_dir),

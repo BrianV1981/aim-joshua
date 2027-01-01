@@ -1,0 +1,2 @@
+# False-positive synthetic test marker in test_issue_166_mcp_stdio_e2e.py (renamed to doc_phrase in #145)
+3e2ca73d418ae97fcccc3e55608108e7df66ae5c:tests/test_issue_166_mcp_stdio_e2e.py:generic-api-key:138

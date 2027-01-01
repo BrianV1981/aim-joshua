@@ -28,11 +28,17 @@ if str(CORE_DIR) not in sys.path:
 MCP_SCRIPT = str(CORE_DIR / "mcp_lancedb.py")
 
 
+def _tool_text(call_result) -> str:
+    """Extract unescaped text blocks from FastMCP `CallToolResult` across POSIX & Windows."""
+    parts = [getattr(block, "text", str(block)) for block in getattr(call_result, "content", []) or []]
+    return "\n".join(parts) if parts else str(call_result)
+
+
 def _seed_real_project_lance_and_session(
     project_dir: Path,
     *,
-    doc_token: str,
-    session_token: str | None = None,
+    doc_phrase: str,
+    session_phrase: str | None = None,
 ) -> Path:
     """Create a real on-disk LanceDB table (and optional sealed session history.db) under `project_dir`."""
     import blackbox_vault
@@ -70,7 +76,7 @@ def _seed_real_project_lance_and_session(
             {
                 "session_id": "foundation-AGENTS.md",
                 "type": "foundation_knowledge",
-                "content": f"Project sovereign architecture rule with marker {doc_token} for stdio verification.",
+                "content": f"Project sovereign architecture rule with marker {doc_phrase} for stdio verification.",
                 "timestamp": "2027-01-01T00:00:00Z",
                 "metadata": json.dumps(
                     {
@@ -86,18 +92,18 @@ def _seed_real_project_lance_and_session(
                 "vector": [0.0] * 768,
             }
         ],
-        compact_immediate=True,
+        compact_immediate=False,
     )
     lance_backend.invalidate_vector_backend_cache(str(lance_dir))
 
-    if session_token:
+    if session_phrase:
         old_kr = getattr(blackbox_vault, "keyring", None)
         blackbox_vault.keyring = None
         try:
             transcript = (
-                json.dumps({"role": "user", "content": f"Audit stdio session {session_token}"})
+                json.dumps({"role": "user", "content": f"Audit stdio session {session_phrase}"})
                 + "\n"
-                + json.dumps({"role": "assistant", "content": f"Verified stdio recall token {session_token}."})
+                + json.dumps({"role": "assistant", "content": f"Verified stdio recall phrase {session_phrase}."})
                 + "\n"
             ).encode("utf-8")
             assert blackbox_vault.vault_session(
@@ -135,8 +141,8 @@ def test_stdio_mcp_handshake_query_and_db_provenance(tmp_path):
     proj = tmp_path / "stdio-project"
     expected_db = _seed_real_project_lance_and_session(
         proj,
-        doc_token="STDIO_LANCE_MARKER_4242",
-        session_token="STDIO_SESSION_MARKER_4242",
+        doc_phrase="STDIO_LANCE_MARKER_4242",
+        session_phrase="STDIO_SESSION_MARKER_4242",
     )
     env = _base_stdio_env(tmp_path)
 
@@ -154,7 +160,7 @@ def test_stdio_mcp_handshake_query_and_db_provenance(tmp_path):
             assert "search_lancedb" in tool_names
             assert "recall_memory" in tool_names
 
-            res_lance = str(
+            res_lance = _tool_text(
                 await client.call_tool("search_lancedb", {"query": "STDIO_LANCE_MARKER_4242", "top_k": 5})
             )
             assert f"DB: {expected_db}" in res_lance
@@ -162,7 +168,7 @@ def test_stdio_mcp_handshake_query_and_db_provenance(tmp_path):
             assert "Sessions: 1" in res_lance
             assert "STDIO_LANCE_MARKER_4242" in res_lance
 
-            res_alias = str(
+            res_alias = _tool_text(
                 await client.call_tool("recall_memory", {"query": "STDIO_SESSION_MARKER_4242", "top_k": 5})
             )
             assert f"DB: {expected_db}" in res_alias
@@ -180,7 +186,7 @@ def test_stdio_mcp_fails_closed_from_home_and_unindexed_workspace(tmp_path):
     fake_home = tmp_path / "fake-home"
     fake_home.mkdir(parents=True)
     # Seed a child project inside $HOME to prove $HOME cwd NEVER borrows child DBs
-    _seed_real_project_lance_and_session(fake_home / "child-repo", doc_token="HOME_CHILD_SECRET_8888")
+    _seed_real_project_lance_and_session(fake_home / "child-repo", doc_phrase="HOME_CHILD_PHRASE_8888")
 
     home_env = _base_stdio_env(
         tmp_path,
@@ -204,10 +210,10 @@ def test_stdio_mcp_fails_closed_from_home_and_unindexed_workspace(tmp_path):
             keep_alive=False,
         )
         async with Client(home_transport) as client:
-            out_home = str(await client.call_tool("search_lancedb", {"query": "HOME_CHILD_SECRET_8888"}))
+            out_home = _tool_text(await client.call_tool("search_lancedb", {"query": "HOME_CHILD_PHRASE_8888"}))
             assert "[NO PROJECT MEMORY DB]" in out_home
             assert "$HOME or a filesystem root" in out_home
-            assert "HOME_CHILD_SECRET_8888" not in out_home
+            assert "HOME_CHILD_PHRASE_8888" not in out_home
 
         empty_transport = StdioTransport(
             command=sys.executable,
@@ -217,7 +223,7 @@ def test_stdio_mcp_fails_closed_from_home_and_unindexed_workspace(tmp_path):
             keep_alive=False,
         )
         async with Client(empty_transport) as client:
-            out_empty = str(await client.call_tool("search_lancedb", {"query": "architecture"}))
+            out_empty = _tool_text(await client.call_tool("search_lancedb", {"query": "architecture"}))
             assert "[NO PROJECT MEMORY DB]" in out_empty
 
     asyncio.run(_run())
@@ -231,11 +237,11 @@ def test_stdio_mcp_umbrella_opt_in_and_explicit_memory_db(tmp_path):
     umbrella = tmp_path / "umbrella-workspace"
     alpha_db = _seed_real_project_lance_and_session(
         umbrella / "svc-alpha",
-        doc_token="SHARED_UMBRELLA_TOKEN_ALPHA",
+        doc_phrase="SHARED_UMBRELLA_PHRASE_ALPHA",
     )
     _seed_real_project_lance_and_session(
         umbrella / "svc-beta",
-        doc_token="SHARED_UMBRELLA_TOKEN_BETA",
+        doc_phrase="SHARED_UMBRELLA_PHRASE_BETA",
     )
 
     async def _run() -> None:
@@ -248,7 +254,7 @@ def test_stdio_mcp_umbrella_opt_in_and_explicit_memory_db(tmp_path):
             keep_alive=False,
         )
         async with Client(off_transport) as client:
-            out_off = str(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_TOKEN"}))
+            out_off = _tool_text(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_PHRASE"}))
             assert "[NO PROJECT MEMORY DB]" in out_off
 
         # 2. Opt-in AIM_UMBRELLA_SCAN=1 -> queries immediate child project DBs read-only
@@ -260,7 +266,7 @@ def test_stdio_mcp_umbrella_opt_in_and_explicit_memory_db(tmp_path):
             keep_alive=False,
         )
         async with Client(on_transport) as client:
-            out_on = str(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_TOKEN", "top_k": 10}))
+            out_on = _tool_text(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_PHRASE", "top_k": 10}))
             assert "DB: [umbrella] svc-alpha, svc-beta" in out_on
             assert "[svc-alpha]" in out_on
             assert "[svc-beta]" in out_on
@@ -276,9 +282,9 @@ def test_stdio_mcp_umbrella_opt_in_and_explicit_memory_db(tmp_path):
             keep_alive=False,
         )
         async with Client(override_transport) as client:
-            out_ovr = str(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_TOKEN_ALPHA"}))
+            out_ovr = _tool_text(await client.call_tool("search_lancedb", {"query": "SHARED_UMBRELLA_PHRASE_ALPHA"}))
             assert f"DB: {alpha_db}" in out_ovr
-            assert "SHARED_UMBRELLA_TOKEN_ALPHA" in out_ovr
-            assert "SHARED_UMBRELLA_TOKEN_BETA" not in out_ovr
+            assert "SHARED_UMBRELLA_PHRASE_ALPHA" in out_ovr
+            assert "SHARED_UMBRELLA_PHRASE_BETA" not in out_ovr
 
     asyncio.run(_run())

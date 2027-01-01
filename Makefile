@@ -1,6 +1,6 @@
 PYTHON ?= $(shell if [ -x ./joshua_os/venv/bin/python3 ]; then echo ./joshua_os/venv/bin/python3; else command -v python3 || command -v python; fi)
 
-.PHONY: bench bench-locomo bench-code bench-offline test lint
+.PHONY: bench bench-locomo bench-code bench-offline test lint lock
 
 bench: bench-code bench-locomo
 
@@ -19,3 +19,6 @@ test:
 
 lint:
 	$(PYTHON) -m ruff check joshua_os tests benchmarks
+
+lock:
+	$(PYTHON) scripts/generate_requirements_lock.py

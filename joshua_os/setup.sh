@@ -34,6 +34,8 @@ echo "[*] Installing Python dependencies..."
 ./venv/bin/python3 -m pip install -q --upgrade pip
 if [ -f "requirements-dev.txt" ] && [ -d "../tests" ]; then
     ./venv/bin/python3 -m pip install -q -r requirements-dev.txt
+elif [ -f "requirements.lock" ]; then
+    ./venv/bin/python3 -m pip install -q -r requirements.lock
 else
     ./venv/bin/python3 -m pip install -q -r requirements.txt
 fi

@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
-          cache-dependency-path: 'joshua_os/requirements*.txt'
+          cache-dependency-path: 'joshua_os/requirements*'
 
       - name: Setup environment and install dependencies (POSIX)
         if: runner.os != 'Windows'
@@ -65,7 +65,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           ./joshua_os/venv/bin/python3 -m pip install -q pip-audit
-          ./joshua_os/venv/bin/python3 -m pip_audit -r joshua_os/requirements.txt --format json --output pip-audit-report.json
+          ./joshua_os/venv/bin/python3 -m pip_audit -r joshua_os/requirements.txt --format json --output pip-audit-ranges.json
+          ./joshua_os/venv/bin/python3 -m pip_audit -r joshua_os/requirements.lock --format json --output pip-audit-report.json
         continue-on-error: false
 
       - name: Upload pip-audit report artifact

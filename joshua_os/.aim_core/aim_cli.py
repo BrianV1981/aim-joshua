@@ -1635,6 +1635,7 @@ def cmd_update(args):
             for fname in (
                 "setup.sh",
                 "requirements.txt",
+                "requirements.lock",
                 "link_cli_alias.sh",
                 "BOOTSTRAP.md",
                 "VERSION",

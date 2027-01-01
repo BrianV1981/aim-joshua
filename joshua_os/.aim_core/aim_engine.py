@@ -27,7 +27,7 @@ PREV_SUFFIX = ".prev"
 STAGING_PREFIX = ".staging-"
 
 _IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "temp", "CONFIG.json", ".DS_Store")
-_PAYLOAD_FILES = ("requirements.txt", "setup.sh", "VERSION")
+_PAYLOAD_FILES = ("requirements.txt", "requirements.lock", "setup.sh", "VERSION")
 _VERIFY_MODULES = ("lancedb", "tantivy", "fastmcp")
 
 
@@ -120,11 +120,20 @@ def is_installed(root: str | None = None) -> bool:
     return bool(venv_python_path(root)) and os.path.isfile(mcp_script_path(root))
 
 
-def _requirements_hash(path: str) -> str:
-    try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    except OSError:
-        return ""
+def _requirements_hash(*paths: str) -> str:
+    hasher = hashlib.sha256()
+    found = False
+    for p in paths:
+        if not p:
+            continue
+        try:
+            raw = Path(p).read_bytes()
+        except OSError:
+            continue
+        hasher.update(raw)
+        hasher.update(b"\n")
+        found = True
+    return hasher.hexdigest() if found else ""
 
 
 def prev_root(root: str | None = None) -> str:
@@ -265,7 +274,8 @@ def install_engine(
 
     stamp_path = os.path.join(dest_root, REQUIREMENTS_STAMP)
     requirements = os.path.join(source, "requirements.txt")
-    wanted_hash = _requirements_hash(requirements)
+    requirements_lock = os.path.join(source, "requirements.lock")
+    wanted_hash = _requirements_hash(requirements, requirements_lock)
     have_venv = bool(venv_python_path(dest_root))
     rebuild = build and (force or not have_venv or _read_text(stamp_path) != wanted_hash)
 

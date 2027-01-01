@@ -235,10 +235,11 @@ def repair_venv_shebangs(os_dir: str) -> int:
 
 
 def build_engine_venv(os_dir: str, python_exe: str | None = None) -> str:
-    """Create `joshua_os/venv` and install `requirements.txt` natively across Windows/macOS/Linux."""
+    """Create `joshua_os/venv` and install `requirements.lock` (falling back to `requirements.txt`) natively across Windows/macOS/Linux."""
     py = python_exe or sys.executable
     os_dir_abs = os.path.abspath(os_dir)
     venv_dir = os.path.join(os_dir_abs, "venv")
+    lock_file = os.path.join(os_dir_abs, "requirements.lock")
     req_file = os.path.join(os_dir_abs, "requirements.txt")
 
     if sys.platform.startswith("linux") and shutil.which("dpkg"):
@@ -266,6 +267,8 @@ def build_engine_venv(os_dir: str, python_exe: str | None = None) -> str:
     has_tests_dir = os.path.isdir(os.path.join(os.path.dirname(os_dir_abs), "tests"))
     if has_tests_dir and os.path.isfile(dev_req_file):
         run_cmd([venv_py, "-m", "pip", "install", "-q", "-r", dev_req_file], check=True)
+    elif os.path.isfile(lock_file):
+        run_cmd([venv_py, "-m", "pip", "install", "-q", "-r", lock_file], check=True)
     elif os.path.isfile(req_file):
         run_cmd([venv_py, "-m", "pip", "install", "-q", "-r", req_file], check=True)
     repair_venv_shebangs(os_dir_abs)

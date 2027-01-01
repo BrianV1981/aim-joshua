@@ -307,7 +307,7 @@ def index_code_corpus_into_lancedb(
             )
 
     vb = VectorBackend(path=str(db_dir))
-    vb.upsert_fragments(fragments, compact_immediate=True)
+    vb.upsert_fragments(fragments, compact_immediate=False)
     invalidate_vector_backend_cache(str(db_dir))
     return len(fragments)
 
