@@ -40,6 +40,9 @@ def test_ci_workflows_enforce_matrix_ruff_pip_audit_gitleaks_and_permissions():
     gitleaks = (REPO_ROOT / ".github" / "workflows" / "gitleaks.yml").read_text(encoding="utf-8")
 
     assert "permissions:\n  contents: read" in smoke
+    assert "timeout-minutes: 15" in smoke
+    assert "PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring" in smoke
+    assert os.environ.get("PYTHON_KEYRING_BACKEND") == "keyring.backends.fail.Keyring"
     assert "python-version: '3.10'" in smoke
     assert "python-version: '3.12'" in smoke
     assert "macos-latest" in smoke
