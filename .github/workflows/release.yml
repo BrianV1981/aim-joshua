@@ -89,10 +89,25 @@ jobs:
           name: dist
           path: dist
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          lines = []
+          for p in sorted(Path("dist").glob("*")):
+              if p.is_file():
+                  digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                  lines.append(f"{digest}  {p.name}")
+          Path("SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(Path("SHA256SUMS.txt").read_text(encoding="utf-8"))
+          PY
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* SHA256SUMS.txt \
             --title "$GITHUB_REF_NAME" \
             --generate-notes

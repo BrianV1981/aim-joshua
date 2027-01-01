@@ -1,19 +1,19 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "aim-joshua"
-version = "1.8.0"
+version = "1.9.0"
 description = "J.O.S.H.U.A. — CLI-agnostic OS brain for A.I.M. agents: hybrid LanceDB memory and MCP retrieval."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "Brian Vasquez", email = "brianv1981@gmail.com"}]
 keywords = ["mcp", "lancedb", "rag", "agents", "memory"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
 dependencies = [

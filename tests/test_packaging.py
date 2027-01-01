@@ -72,3 +72,20 @@ def test_release_runbook_documents_single_source_of_truth():
         runbook = fh.read()
     assert "VERSION" in runbook and "pyproject.toml" in runbook
     assert "Trusted Publisher" in runbook or "Trusted Publishing" in runbook
+
+
+def test_apache2_license_and_notice_metadata():
+    project = _pyproject()["project"]
+    assert project["license"] == "Apache-2.0"
+    assert project.get("license-files") == ["LICENSE", "NOTICE"]
+    for clf in project.get("classifiers", []):
+        assert not clf.startswith("License ::"), "PEP 639 license string must not duplicate License :: classifier"
+
+    lic_path = os.path.join(AIM_ROOT, "LICENSE")
+    notice_path = os.path.join(AIM_ROOT, "NOTICE")
+    assert os.path.isfile(lic_path) and "Apache License" in open(lic_path, encoding="utf-8").read()
+    assert os.path.isfile(notice_path) and "A.I.M. Ecosystem" in open(notice_path, encoding="utf-8").read()
+
+    with open(os.path.join(AIM_ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
+        workflow = fh.read()
+    assert "SHA256SUMS.txt" in workflow

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.9.0] - 2026-12-31
+- **License & Brand Notice:** Relicensed forward from MIT to **Apache License, Version 2.0** with a canonical `NOTICE` file (Section 6 trademark/brand boundaries) bundled into the PyPI wheel & sdist via PEP 639 `license-files` (#189, #191).
+- Feature: Privacy-safe MCP/CLI retrieval telemetry (`mcp_telemetry.py` → `~/.aim/mcp_calls.jsonl`, SHA-256 query hashing, 5 MB rotation, `AIM_NO_TELEMETRY=1`) and `./aim stats [--days/--project/--json]` (#177).
+- Feature: `recall_memory` MCP tool alias alongside `search_lancedb`, `DB:`/`Chunks:`/`Indexed:` freshness provenance, and stale-doc `[NOTE]` warnings (#187).
+- Security: Fail-closed remote updater in `cmd_update` (refuses silent fallback to unpinned `refs/heads/main.zip`), explicit `--allow-main` escape hatch, published `SHA256SUMS.txt` verification in `cmd_update`, and `SHA256SUMS.txt` generation in `release.yml` (#144, #191).
+- Reliability: Rotating structured logger (`aim_logging.py` → `~/.aim/logs/aim.log`, `AIM_DEBUG=1`) replacing silent `except: pass` sites across all critical paths (#148), and shared `process_utils.run_cmd()` subprocess timeout wrapper (`git` 120s, `gh` 60s, `pip` 900s) across CLI/GitOps/Projects call sites (#149).
+- Fix: Preserve Windows UTF-8 env (`PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, `chcp 65001`) post-`(goto)` in `aim.cmd` and `aim.ps1` plus `_ensure_utf8_stdio()` guards (#183).
+- Docs: Synced `joshua_os_docs/` manuals + `test_docs_sync.py` guard (#184) and updated `README.md` with the canonical A.I.M. Ecosystem banner (#190).
+
 ## [v1.8.0] - 2026-11-29
 - **Version note:** Deliberately jumps from `v1.2.1` to `v1.8.0` to stay numerically above the legacy `v1.4.0`–`v1.7.0` tags from the pre-reset March-2026 era. This is **not** a breaking release; it remains the backward-compatible `v1.0.0` → `v1.1.x` → `v1.2.x` lineage plus the features below. The current lineage is documented in `RELEASE.md`.
 - Feature: PyPI packaging — `pyproject.toml`, `aim` + `aim-joshua-mcp` console scripts, ~133 KB wheel / ~160 KB sdist (venv/assets excluded) — and a tag-driven Trusted Publishing release workflow (`release.yml`, `RELEASE.md`) (#159)
