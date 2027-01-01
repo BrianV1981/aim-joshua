@@ -50,7 +50,7 @@ class _DummyHTTPResponse:
         return False
 
 
-def _build_os_zip(version: str = "v1.10.0") -> bytes:
+def _make_release_zip(version: str = "v1.10.0") -> bytes:
     bare = version.lstrip("v")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -126,7 +126,7 @@ def test_verify_release_archive_fails_closed_when_manifest_omits_zip_entry(monke
     """Issue #192 (C2): a manifest containing only .whl/.tar.gz (like v1.9.0) must fail closed when require_checksum=True."""
     aim_cli = _load_core_module("aim_cli")
 
-    zip_bytes = _build_os_zip("v1.9.0")
+    zip_bytes = _make_release_zip("v1.9.0")
     wheel_only_manifest = (
         b"c112d780238e0ceedea95ae7149aaae4bc65d34d2fe3c7e7c9ebefb6fbca62dc  aim_joshua-1.9.0-py3-none-any.whl\n"
         b"4b26e941d36fc67211ef3fd71f88ea8d99cfb00204d4ad52bb527d5933e52d73  aim_joshua-1.9.0.tar.gz\n"
@@ -171,7 +171,7 @@ def test_cmd_update_verified_zip_restores_exec_bits_and_rolls_back_on_failure(tm
     monkeypatch.setattr(aim_cli, "BASE_DIR", str(consumer))
     monkeypatch.setattr(aim_cli, "OS_DIR", str(consumer_os))
 
-    zip_bytes = _build_os_zip("v1.10.0")
+    zip_bytes = _make_release_zip("v1.10.0")
     zip_sha = hashlib.sha256(zip_bytes).hexdigest()
     release_payload = {
         "tag_name": "v1.10.0",
