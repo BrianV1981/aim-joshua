@@ -24,10 +24,23 @@ DEFAULT_EMBEDDING_ENDPOINT = "http://127.0.0.1:11434/api/embeddings"
 TARGET_EMBEDDING_DIM = 768
 
 
-def _load_models_config():
-    """Read `<core>/CONFIG.json` models block without mutating config state (#173)."""
+def _resolve_active_os_dir() -> str:
+    """Resolve active `joshua_os` directory across repo checkouts, consumer workspaces, and wheel installs (#193)."""
     core_dir = os.path.dirname(os.path.abspath(__file__))
-    cfg_path = os.path.join(core_dir, "CONFIG.json")
+    if core_dir not in sys.path:
+        sys.path.insert(0, core_dir)
+    try:
+        from config_utils import find_os_root
+
+        return find_os_root()
+    except Exception:
+        return os.path.dirname(core_dir)
+
+
+def _load_models_config():
+    """Read `<os_dir>/.aim_core/CONFIG.json` models block without mutating config state (#173, #193)."""
+    os_dir = _resolve_active_os_dir()
+    cfg_path = os.path.join(os_dir, ".aim_core", "CONFIG.json")
     models = {}
     try:
         with open(cfg_path, "r", encoding="utf-8") as fh:
@@ -169,8 +182,7 @@ def run_doctor(argv=None):
     else:
         print("[OK] Python Version")
 
-    core_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.dirname(core_dir)
+    root_dir = _resolve_active_os_dir()
 
     if os.path.exists(os.path.join(root_dir, "memory_lance")):
         print("[OK] Memory Subsystem")
@@ -182,7 +194,8 @@ def run_doctor(argv=None):
 
     for pkg_name, import_name in (
         ("lancedb", "lancedb"),
-        ("pandas", "pandas"),
+        ("pyarrow", "pyarrow"),
+        ("tantivy", "tantivy"),
         ("cryptography", "cryptography"),
         ("fastmcp", "fastmcp"),
     ):

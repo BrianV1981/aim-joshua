@@ -30,14 +30,13 @@ from extract_signal import (
 AIM_ROOT = OS_ROOT
 CONTINUITY_DIR = os.path.join(OS_ROOT, ".aim_core", "temp")
 ARCHIVE_RAW_DIR = os.path.join(OS_ROOT, "archive", "raw")
-os.makedirs(CONTINUITY_DIR, exist_ok=True)
-os.makedirs(ARCHIVE_RAW_DIR, exist_ok=True)
 
 MIN_CONVERSATIONAL_TURNS = 1
 AGY_BRAIN = os.path.join(get_primary_agy_root(), "brain")
 
 
 def atomic_write(file_path, content):
+    os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
     temp_path = f"{file_path}.tmp"
     try:
         with open(temp_path, "w", encoding="utf-8") as f:
@@ -107,6 +106,8 @@ def find_agy_transcripts(explicit_session_id=None, project_dir=None):
 
 
 def generate_handoff_pulse(explicit_session_id=None) -> int:
+    os.makedirs(CONTINUITY_DIR, exist_ok=True)
+    os.makedirs(ARCHIVE_RAW_DIR, exist_ok=True)
     project_dir = os.path.abspath(PROJECT_ROOT if PROJECT_ROOT else AIM_ROOT)
     raw_files = find_agy_transcripts(explicit_session_id, project_dir)
 

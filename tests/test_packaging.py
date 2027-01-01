@@ -7,7 +7,10 @@ import pytest
 AIM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE_DIR = os.path.join(AIM_ROOT, "joshua_os", ".aim_core")
 
-tomllib = pytest.importorskip("tomllib", reason="pyproject parsing needs Python 3.11+ tomllib")
+try:
+    import tomllib
+except ImportError:  # pragma: no cover - Python 3.10 fallback
+    tomllib = pytest.importorskip("tomli", reason="pyproject parsing needs tomllib or tomli")
 
 
 def _pyproject():

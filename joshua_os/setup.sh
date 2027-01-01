@@ -31,6 +31,10 @@ fi
 
 echo "[*] Installing Python dependencies..."
 ./venv/bin/python3 -m pip install -q --upgrade pip
-./venv/bin/python3 -m pip install -q -r requirements.txt
+if [ -f "requirements-dev.txt" ] && [ -d "../tests" ]; then
+    ./venv/bin/python3 -m pip install -q -r requirements-dev.txt
+else
+    ./venv/bin/python3 -m pip install -q -r requirements.txt
+fi
 
 echo "[SUCCESS] A.I.M. Backend Built."

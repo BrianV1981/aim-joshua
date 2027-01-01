@@ -10,16 +10,26 @@ import tempfile
 from datetime import datetime
 
 # --- CONFIG BOOTSTRAP ---
+def _is_site_packages_path(path_str: str) -> bool:
+    norm = os.path.abspath(path_str).replace("\\", "/")
+    return "/site-packages/" in norm or "/dist-packages/" in norm
+
+
 def find_project_root(start_dir):
     current = os.path.abspath(start_dir)
     while True:
-        if os.path.exists(os.path.join(current, "joshua_os", ".aim_core")) or os.path.exists(os.path.join(current, "setup.sh")):
+        if os.path.exists(os.path.join(current, "joshua_os", ".aim_core")) or (
+            os.path.exists(os.path.join(current, ".aim_core")) and os.path.exists(os.path.join(current, "setup.sh"))
+        ):
             return current
         parent = os.path.dirname(current)
         if parent == current:
             break
         current = parent
-    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    here = os.path.abspath(__file__)
+    if _is_site_packages_path(here):
+        return os.path.abspath(start_dir)
+    return os.path.dirname(os.path.dirname(os.path.dirname(here)))
 
 BASE_DIR = find_project_root(os.getcwd())
 OS_DIR = os.path.join(BASE_DIR, "joshua_os")
@@ -415,7 +425,13 @@ def init_workspace(args=None):
     register_hooks(is_light_mode)
 
     # Base settings and ignores (no empty 0-byte CHANGELOG/CONTRIBUTING/VERSION stubs)
-    engine_ver = "1.1.4"
+    engine_ver = "0.0.0"
+    try:
+        import importlib.metadata
+
+        engine_ver = importlib.metadata.version("aim-joshua").strip().lstrip("v") or "0.0.0"
+    except Exception:
+        engine_ver = "1.9.0"
     for ver_cand in (os.path.join(OS_DIR, "VERSION"), os.path.join(BASE_DIR, "VERSION")):
         if os.path.isfile(ver_cand):
             try:
@@ -502,6 +518,10 @@ engrams/
         return
 
     bootstrap_file = os.path.join(OS_DIR, "BOOTSTRAP.md")
+    bundled_bootstrap = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "BOOTSTRAP.md")
+    if not os.path.exists(bootstrap_file) and os.path.isfile(bundled_bootstrap):
+        os.makedirs(OS_DIR, exist_ok=True)
+        shutil.copy2(bundled_bootstrap, bootstrap_file)
     if not os.path.exists(bootstrap_file):
         print(f"[ERROR] {bootstrap_file} not found. Please run the installer.")
         sys.exit(1)

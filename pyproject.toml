@@ -19,7 +19,7 @@ classifiers = [
 dependencies = [
     "fastmcp>=3.1.1",
     "lancedb>=0.4.0",
-    "pandas>=2.0.0",
+    "pyarrow>=14.0.0",
     "tantivy>=0.20.0",
     "requests>=2.32.5",
     "cryptography>=42.0.0",
@@ -31,7 +31,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = [
+    "build>=1.2.0",
+    "pytest>=8.0.0",
+    "tomli>=2.0.0; python_version < '3.11'",
+    "wheel>=0.40.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/BrianV1981/aim-joshua"
@@ -43,7 +48,7 @@ aim-joshua-mcp = "mcp_lancedb:main"
 
 [tool.setuptools]
 package-dir = {"" = "joshua_os/.aim_core"}
-packages = ["plugins", "plugins.datajack"]
+packages = ["plugins", "plugins.datajack", "templates"]
 py-modules = [
     "agy_workspace_trust",
     "aim_batch_merge",
@@ -78,3 +83,6 @@ py-modules = [
     "retriever",
     "session_naming",
 ]
+
+[tool.setuptools.package-data]
+templates = ["*.md"]

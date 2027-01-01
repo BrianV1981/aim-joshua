@@ -89,6 +89,16 @@ def _read_version(source_os_dir: str) -> str:
         version = _read_text(candidate)
         if version:
             return version
+    try:
+        import importlib.metadata
+
+        dist_ver = importlib.metadata.version("aim-joshua").strip()
+        if dist_ver:
+            return dist_ver if dist_ver.startswith("v") else f"v{dist_ver}"
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("aim_engine._read_version.metadata", exc)
     return "0.0.0"
 
 

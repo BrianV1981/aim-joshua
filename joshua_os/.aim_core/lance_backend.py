@@ -3,21 +3,31 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import os
 import re
+from pathlib import Path
 import sqlite3
 import struct
+import sys
 import threading
 import traceback
 
 import lancedb
 from lancedb.rerankers import Reranker
-import pandas as pd
 import pyarrow as pa
 
-AIM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CORE_DIR not in sys.path:
+    sys.path.insert(0, _CORE_DIR)
+try:
+    from config_utils import OS_ROOT as AIM_ROOT
+except Exception as exc:
+    from aim_logging import log_swallowed
 
-# Issue #10: Localize LanceDB to the Sandbox
+    log_swallowed("lance_backend.import_config_utils", exc)
+    AIM_ROOT = os.path.dirname(_CORE_DIR)
+
+# Issue #10 / #193: Localize LanceDB to explicit 'sandboxes' directory segment only
 _cwd = os.getcwd()
-if "sandboxes" in _cwd:
+if "sandboxes" in Path(_cwd).parts:
     LANCE_DB_PATH = os.path.join(_cwd, "memory_lance")
 else:
     LANCE_DB_PATH = os.path.join(AIM_ROOT, "memory_lance")
@@ -156,45 +166,69 @@ def generate_tantivy_query(query):
 class EntityIntersectionReranker(Reranker):
     def __init__(self, proper_nouns=None):
         super().__init__()
-        self.proper_nouns = proper_nouns or []
+        self.proper_nouns = [str(pn).lower() for pn in (proper_nouns or []) if pn]
 
     def rerank_hybrid(self, query: str, vector_results: pa.Table, fts_results: pa.Table) -> pa.Table:
-        vec_df = vector_results.to_pandas() if vector_results.num_rows > 0 else pd.DataFrame()
-        fts_df = fts_results.to_pandas() if fts_results.num_rows > 0 else pd.DataFrame()
+        vec_rows = vector_results.to_pylist() if vector_results.num_rows > 0 else []
+        fts_rows = fts_results.to_pylist() if fts_results.num_rows > 0 else []
 
-        scores = {}
-        k = 60
-
-        if not fts_df.empty:
-            for rank, row in fts_df.iterrows():
-                idx = f"{row['fragment_id']}_{row['session_id']}"
-                scores[idx] = scores.get(idx, 0) + 1.0 / (k + rank + 1)
-
-        if not vec_df.empty:
-            for rank, row in vec_df.iterrows():
-                idx = f"{row['fragment_id']}_{row['session_id']}"
-                scores[idx] = scores.get(idx, 0) + 1.0 / (k + rank + 1)
-
-        if vec_df.empty and fts_df.empty:
+        if not vec_rows and not fts_rows:
             return vector_results
 
-        combined_df = pd.concat([vec_df, fts_df]).drop_duplicates(subset=["fragment_id", "session_id"])
-        combined_df["_uid"] = combined_df["fragment_id"].astype(str) + "_" + combined_df["session_id"].astype(str)
-        combined_df = combined_df[combined_df["_uid"].isin(scores.keys())].copy()
-        combined_df["_relevance_score"] = combined_df["_uid"].map(scores)
+        scores: dict[str, float] = {}
+        k = 60
 
-        if self.proper_nouns:
-            def _boost(row):
-                content = str(row.get("content", "")).lower()
-                if any(pn.lower() in content for pn in self.proper_nouns):
-                    return row["_relevance_score"] * 1.5
-                return row["_relevance_score"]
+        for rank, row in enumerate(fts_rows):
+            idx = f"{row['fragment_id']}_{row['session_id']}"
+            scores[idx] = scores.get(idx, 0.0) + 1.0 / (k + rank + 1)
 
-            combined_df["_relevance_score"] = combined_df.apply(_boost, axis=1)
+        for rank, row in enumerate(vec_rows):
+            idx = f"{row['fragment_id']}_{row['session_id']}"
+            scores[idx] = scores.get(idx, 0.0) + 1.0 / (k + rank + 1)
 
-        combined_df.sort_values("_relevance_score", ascending=False, inplace=True)
-        combined_df["score"] = combined_df["_relevance_score"]
-        return pa.Table.from_pandas(combined_df)
+        all_keys: list[str] = []
+        schema_map: dict[str, pa.Field] = {}
+        for tbl in (vector_results, fts_results):
+            for fld in tbl.schema:
+                if fld.name not in schema_map:
+                    schema_map[fld.name] = fld
+                    all_keys.append(fld.name)
+
+        combined: list[dict] = []
+        seen_uids: set[str] = set()
+        for row in (*vec_rows, *fts_rows):
+            uid = f"{row['fragment_id']}_{row['session_id']}"
+            if uid in seen_uids or uid not in scores:
+                continue
+            seen_uids.add(uid)
+            rel = float(scores[uid])
+            if self.proper_nouns:
+                content_low = str(row.get("content", "")).lower()
+                if any(pn in content_low for pn in self.proper_nouns):
+                    rel *= 1.5
+            merged = {col: row.get(col, None) for col in all_keys}
+            merged["_uid"] = uid
+            merged["_relevance_score"] = rel
+            merged["score"] = rel
+            combined.append(merged)
+
+        combined.sort(key=lambda r: r["_relevance_score"], reverse=True)
+        if not combined:
+            return vector_results
+
+        out_fields = [
+            schema_map[col].with_nullable(True)
+            for col in all_keys
+            if col not in ("_uid", "_relevance_score", "score")
+        ]
+        out_fields.extend(
+            [
+                pa.field("_uid", pa.string()),
+                pa.field("_relevance_score", pa.float64()),
+                pa.field("score", pa.float64()),
+            ]
+        )
+        return pa.Table.from_pylist(combined, schema=pa.schema(out_fields))
 
 
 def list_lance_tables(db):

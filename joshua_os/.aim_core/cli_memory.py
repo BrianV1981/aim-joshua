@@ -23,7 +23,13 @@ def _resolve_venv_python():
 
 
 def _run_script(script_path, args):
-    cmd = [_resolve_venv_python(), script_path] + args
+    resolved = script_path
+    if not os.path.isfile(resolved):
+        rel = os.path.relpath(script_path, AIM_CORE_DIR) if script_path.startswith(AIM_CORE_DIR) else os.path.basename(script_path)
+        cand = os.path.join(_CORE_DIR, rel)
+        if os.path.isfile(cand):
+            resolved = cand
+    cmd = [_resolve_venv_python(), resolved] + args
     try:
         subprocess.run(cmd, check=True)
     except subprocess.CalledProcessError as e:

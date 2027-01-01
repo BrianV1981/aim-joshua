@@ -3,7 +3,7 @@
 joshua_os/.aim_core/CONFIG.json
 **/CONFIG.json
 
-# Python / venv
+# Python / venv / build artifacts
 venv/
 joshua_os/venv/
 **/venv/
@@ -12,6 +12,10 @@ __pycache__/
 *.pyc
 *.log
 .DS_Store
+build/
+dist/
+*.egg-info/
+**/*.egg-info/
 
 # Live memory (seed stays in assets/)
 joshua_os/memory/
@@ -34,6 +38,7 @@ archive/.raw_jsonl_blackbox/
 joshua_os/continuity/
 joshua_os/.aim_core/temp/
 hooks/.state/
+**/hooks/.state/
 tmp/
 
 # OS junk

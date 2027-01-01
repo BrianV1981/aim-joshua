@@ -146,7 +146,11 @@ def build_engine_venv(os_dir: str, python_exe: str | None = None) -> str:
     venv_py = resolve_venv_python_path(os_dir_abs)
     print("    [*] Installing Python dependencies...")
     subprocess.run([venv_py, "-m", "pip", "install", "-q", "--upgrade", "pip"], check=True)
-    if os.path.isfile(req_file):
+    dev_req_file = os.path.join(os_dir_abs, "requirements-dev.txt")
+    has_tests_dir = os.path.isdir(os.path.join(os.path.dirname(os_dir_abs), "tests"))
+    if has_tests_dir and os.path.isfile(dev_req_file):
+        subprocess.run([venv_py, "-m", "pip", "install", "-q", "-r", dev_req_file], check=True)
+    elif os.path.isfile(req_file):
         subprocess.run([venv_py, "-m", "pip", "install", "-q", "-r", req_file], check=True)
     repair_venv_shebangs(os_dir_abs)
     return venv_py
@@ -399,6 +403,7 @@ def install_project(
                 "DAEMON_PULSE.md",
                 "planning-artifacts",
                 "default_engrams",
+                "requirements-dev.txt",
             }
             if mode == "agent":
                 excluded.update({"docs", "skills", "workspace"})

@@ -5,20 +5,20 @@ import argparse
 import json
 from pathlib import Path
 
-# Fix python path for local imports
+# Fix python path for local and wheel imports (#193)
 current_dir = os.path.dirname(os.path.abspath(__file__))
-aim_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
-
-if aim_root not in sys.path:
-    sys.path.append(aim_root)
-src_dir = os.path.join(aim_root, ".aim_core")
-if src_dir not in sys.path:
-    sys.path.append(src_dir)
+core_dir = os.path.dirname(os.path.dirname(current_dir))
+for _cand in (current_dir, core_dir):
+    if os.path.isdir(_cand) and _cand not in sys.path:
+        sys.path.insert(0, _cand)
 
 def bake_cartridge(target_dir, output_file, author="Unknown", version="1.0.0", description="No description provided."):
     print(f"\n--- A.I.M. DATAJACK FOUNDRY (Native Parquet ROM) ---")
 
-    from forensic_utils import _resolve_active_embedding_settings, chunk_text, get_embedding
+    try:
+        from plugins.datajack.forensic_utils import _resolve_active_embedding_settings, chunk_text, get_embedding
+    except ImportError:
+        from forensic_utils import _resolve_active_embedding_settings, chunk_text, get_embedding
     import urllib.parse
     import urllib.request
 

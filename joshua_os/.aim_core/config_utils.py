@@ -1,9 +1,39 @@
 import copy
+import importlib.metadata
 import json
 import os
 import sys
 import tempfile
 from pathlib import Path
+
+
+def _is_installed_package_dir(path: Path) -> bool:
+    """Return True when module path lives inside a Python site-packages or dist-packages directory (#193)."""
+    return any(part in ("site-packages", "dist-packages") for part in path.resolve().parts)
+
+
+def get_package_version(os_root: str | None = None, project_root: str | None = None) -> str:
+    """Resolve J.O.S.H.U.A. version from VERSION files or installed wheel metadata (#193)."""
+    candidates = []
+    if os_root:
+        candidates.append(os.path.join(os_root, "VERSION"))
+    if project_root:
+        candidates.append(os.path.join(project_root, "VERSION"))
+    for cand in candidates:
+        if os.path.isfile(cand):
+            try:
+                val = Path(cand).read_text(encoding="utf-8").strip()
+                if val:
+                    return val if val.startswith("v") else f"v{val}"
+            except OSError:
+                pass
+    try:
+        dist_ver = importlib.metadata.version("aim-joshua").strip()
+        if dist_ver:
+            return dist_ver if dist_ver.startswith("v") else f"v{dist_ver}"
+    except Exception:
+        pass
+    return "v0.0.0"
 
 
 def _merge_defaults(target, defaults):
@@ -22,19 +52,23 @@ def find_project_root(start_dir=None):
     """
     Dynamically discovers the J.O.S.H.U.A. project root directory across POSIX and Windows.
     Checks `start_dir` (default `os.getcwd()`) and its parents first to support isolated
-    workspaces/worktrees, then falls back to the physical installation path.
+    workspaces/worktrees, then falls back to `start` when installed as a site-packages wheel
+    or to the physical repository path in full OS checkouts.
     """
     start = Path(start_dir or os.getcwd()).resolve()
     for candidate in (start, *start.parents):
         if (candidate / "joshua_os" / ".aim_core").is_dir():
             return str(candidate)
-    return str(Path(__file__).resolve().parent.parent.parent)
+    here = Path(__file__).resolve()
+    if _is_installed_package_dir(here):
+        return str(start)
+    return str(here.parent.parent.parent)
 
 
 def find_os_root(start_dir=None):
     """
     Discover the `joshua_os` engine directory from `start_dir` (or physical module location).
-    Supports both nested `<project>/joshua_os/.aim_core` and flat `<root>/.aim_core` layouts.
+    Supports nested `<project>/joshua_os/.aim_core`, flat `<root>/.aim_core`, and wheel installs.
     """
     start = Path(start_dir or os.getcwd()).resolve()
     for candidate in (start, *start.parents):
@@ -42,7 +76,10 @@ def find_os_root(start_dir=None):
             return str(candidate / "joshua_os")
         if (candidate / ".aim_core").is_dir() and (candidate / "setup.sh").is_file():
             return str(candidate)
-    return str(Path(__file__).resolve().parent.parent)
+    here = Path(__file__).resolve()
+    if _is_installed_package_dir(here):
+        return str(start / "joshua_os")
+    return str(here.parent.parent)
 
 
 PROJECT_ROOT = find_project_root()

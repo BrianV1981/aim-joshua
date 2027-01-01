@@ -8,15 +8,22 @@ import time
 import traceback
 
 
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CORE_DIR not in sys.path:
+    sys.path.insert(0, _CORE_DIR)
+
+from config_utils import CONFIG, find_os_root
+
+
 def find_aim_root():
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return find_os_root()
 
 
 AIM_ROOT = find_aim_root()
 if AIM_ROOT not in sys.path:
     sys.path.append(AIM_ROOT)
 src_dir = os.path.join(AIM_ROOT, ".aim_core")
-if src_dir not in sys.path:
+if os.path.isdir(src_dir) and src_dir not in sys.path:
     sys.path.append(src_dir)
 
 
@@ -37,7 +44,6 @@ def get_active_aim_root(db_path=None):
     return AIM_ROOT
 
 
-from config_utils import CONFIG
 from plugins.datajack.forensic_utils import get_embedding
 
 
@@ -57,24 +63,36 @@ def get_aggregated_knowledge_map(db_path=None):
 
     from lance_backend import VectorBackend
 
-    # 1. Query RAM (memory_lance)
+    # 1. Query RAM (memory_lance) via projected PyArrow columns (never loading 768-dim vectors)
+    categories = ("foundation_knowledge", "expert_knowledge", "session_history")
     try:
-        table = VectorBackend(path=db_path).get_table()
-        df = table.search().limit(1000000).to_pandas()
-        for t in ["foundation_knowledge", "expert_knowledge", "session_history"]:
-            sub_df = df[df["type"] == t]
-            for sess_id, group in sub_df.groupby("session_id"):
-                k_map[t].append({
+        backend = VectorBackend(path=db_path)
+        table = backend.get_table()
+        rows = backend._projected_rows(table, ("type", "session_id", "source_db"))
+        grouped: dict[str, dict[str, dict]] = {c: {} for c in categories}
+        for row in rows:
+            cat = row.get("type")
+            if cat not in grouped:
+                continue
+            sess_id = str(row.get("session_id") or "")
+            entry = grouped[cat].get(sess_id)
+            if entry is None:
+                grouped[cat][sess_id] = {
                     "id": sess_id,
-                    "filename": group.iloc[0].get("source_db", "live_session"),
-                    "fragments": len(group),
-                })
+                    "filename": row.get("source_db") or "live_session",
+                    "fragments": 1,
+                }
+            else:
+                entry["fragments"] += 1
+        for cat in categories:
+            for sess_id in sorted(grouped[cat]):
+                k_map[cat].append(grouped[cat][sess_id])
     except Exception as exc:
         from aim_logging import log_swallowed
 
         log_swallowed("retriever.get_index_map.live_lance", exc)
 
-    # 2. Query ROM (Parquet Cartridges)
+    # 2. Query ROM (Parquet Cartridges) via projected PyArrow columns
     cartridges_dir = os.path.join(get_active_aim_root(db_path=db_path), "archive", "cartridges")
     if os.path.exists(cartridges_dir):
         import glob
@@ -83,16 +101,24 @@ def get_aggregated_knowledge_map(db_path=None):
         for parquet_file in glob.glob(os.path.join(cartridges_dir, "*.parquet")):
             try:
                 dataset = ds.dataset(parquet_file)
-                df = dataset.to_table().to_pandas()
-                for t in ["foundation_knowledge", "expert_knowledge", "session_history"]:
-                    if t not in df["type"].values:
+                avail_cols = [c for c in ("type", "session_id") if c in dataset.schema.names]
+                if "type" not in avail_cols or "session_id" not in avail_cols:
+                    continue
+                rom_rows = dataset.to_table(columns=["type", "session_id"]).to_pylist()
+                rom_grouped: dict[str, dict[str, int]] = {c: {} for c in categories}
+                for row in rom_rows:
+                    cat = row.get("type")
+                    if cat not in rom_grouped:
                         continue
-                    sub_df = df[df["type"] == t]
-                    for sess_id, group in sub_df.groupby("session_id"):
-                        k_map[t].append({
+                    sess_id = str(row.get("session_id") or "")
+                    rom_grouped[cat][sess_id] = rom_grouped[cat].get(sess_id, 0) + 1
+                fname = os.path.basename(parquet_file)
+                for cat in categories:
+                    for sess_id in sorted(rom_grouped[cat]):
+                        k_map[cat].append({
                             "id": sess_id,
-                            "filename": os.path.basename(parquet_file),
-                            "fragments": len(group),
+                            "filename": fname,
+                            "fragments": rom_grouped[cat][sess_id],
                         })
             except Exception as exc:
                 from aim_logging import log_swallowed

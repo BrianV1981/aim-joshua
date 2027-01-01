@@ -14,8 +14,21 @@ if _CORE_DIR not in sys.path:
 
 def cmd_handoff_vnext(args):
     """Handoff vNext pipelines (handoff / blackbox-cron / e2e-staged)."""
-    os_root = os.path.dirname(_CORE_DIR)  # joshua_os
-    default_vessel = os.path.dirname(os_root)
+    import importlib.util
+    from config_utils import OS_ROOT, PROJECT_ROOT
+
+    os_root = OS_ROOT if os.path.isdir(os.path.join(OS_ROOT, "handoff")) else os.path.dirname(_CORE_DIR)
+    has_handoff = os.path.isfile(os.path.join(os_root, "handoff", "cli.py")) or (
+        importlib.util.find_spec("handoff") is not None
+    )
+    if not has_handoff:
+        print(
+            "[ERROR] 'handoff-vnext' requires a full J.O.S.H.U.A. OS workspace (joshua_os/handoff/). "
+            "Run the Quickstart OS installer or execute inside an initialized workspace.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    default_vessel = PROJECT_ROOT if os.path.isdir(PROJECT_ROOT) else os.path.dirname(os_root)
     vessel = os.path.abspath(getattr(args, "vessel_root", None) or default_vessel)
     proj = os.path.abspath(getattr(args, "project_root", None) or vessel)
     env = os.environ.copy()

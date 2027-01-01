@@ -1,0 +1,6 @@
+-r requirements.txt
+build>=1.2.0
+pytest>=8.0.0
+setuptools>=77.0.0
+tomli>=2.0.0; python_version < '3.11'
+wheel>=0.40.0

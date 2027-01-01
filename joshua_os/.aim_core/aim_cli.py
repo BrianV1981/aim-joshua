@@ -36,8 +36,10 @@ if (
         os.execv(venv_python, [venv_python] + sys.argv)
 
 # --- CONFIG BOOTSTRAP ---
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
 src_dir = os.path.join(aim_root, ".aim_core")
-if src_dir not in sys.path:
+if os.path.isdir(src_dir) and src_dir not in sys.path:
     sys.path.insert(0, src_dir)
 
 from config_utils import CONFIG, OS_ROOT, PROJECT_ROOT, resolve_venv_python
@@ -56,13 +58,26 @@ BASE_DIR = PROJECT_ROOT
 OS_DIR = OS_ROOT
 CLI_NAME = os.path.basename(BASE_DIR)
 VENV_PYTHON = resolve_venv_python(OS_DIR)
-AIM_CORE_DIR = os.path.join(OS_DIR, ".aim_core")
+_PROJECT_CORE_DIR = os.path.join(OS_DIR, ".aim_core")
+AIM_CORE_DIR = _PROJECT_CORE_DIR if os.path.isdir(_PROJECT_CORE_DIR) else current_dir
+
+
+def _resolve_core_script(script_path: str) -> str:
+    """Resolve core script path across vendored `joshua_os/.aim_core` and site-packages wheel installs (#193)."""
+    if os.path.isfile(script_path):
+        return script_path
+    rel_from_core = os.path.basename(script_path)
+    cand = os.path.join(current_dir, rel_from_core)
+    if os.path.isfile(cand):
+        return cand
+    return script_path
 
 
 def run_script(script_path, args):
     """Executes an A.I.M. Python script with the engine virtual environment."""
-    cmd = [VENV_PYTHON, script_path] + args
-    script_timeout = None if os.path.basename(script_path) == "aim_config.py" else 900
+    resolved_script = _resolve_core_script(script_path)
+    cmd = [VENV_PYTHON, resolved_script] + args
+    script_timeout = None if os.path.basename(resolved_script) == "aim_config.py" else 900
     try:
         run_cmd(cmd, timeout=script_timeout, check=True)
     except subprocess.CalledProcessError as e:
