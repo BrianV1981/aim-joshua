@@ -212,6 +212,22 @@ def cmd_engine(args):
             print("Fix: ./aim engine sync")
         return
 
+    if action == "serve":
+        try:
+            rc = aim_engine.serve_engine(
+                root=engine_root,
+                fallback_os_dir=OS_DIR,
+                host=getattr(args, "host", "127.0.0.1"),
+                port=int(getattr(args, "port", 8765)),
+                transport=getattr(args, "transport", "streamable-http"),
+            )
+        except (ValueError, RuntimeError) as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            sys.exit(2)
+        if rc:
+            sys.exit(rc)
+        return
+
     if action == "rollback":
         try:
             info = aim_engine.rollback(engine_root)
@@ -1841,6 +1857,22 @@ def build_parser() -> argparse.ArgumentParser:
     engine_sub = engine_parser.add_subparsers(dest="engine_command")
     engine_sub.add_parser("status", help="Show shared engine path, version, and health")
     engine_sub.add_parser("rollback", help="Restore the previous engine archived at engine.prev")
+    engine_serve = engine_sub.add_parser(
+        "serve",
+        help="Start optional localhost Streamable-HTTP shared MCP daemon (#188)",
+    )
+    engine_serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback bind host (strictly 127.0.0.1, localhost, or ::1; default: 127.0.0.1)",
+    )
+    engine_serve.add_argument("--port", type=int, default=8765, help="TCP port (default: 8765)")
+    engine_serve.add_argument(
+        "--transport",
+        choices=("streamable-http", "sse"),
+        default="streamable-http",
+        help="HTTP MCP transport (default: streamable-http)",
+    )
     for _engine_action in ("sync", "install", "update"):
         _engine_action_parser = engine_sub.add_parser(
             _engine_action, help=f"{_engine_action.capitalize()} the shared MCP engine from this install"

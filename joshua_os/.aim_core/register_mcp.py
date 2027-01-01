@@ -32,6 +32,31 @@ except ImportError:  # pragma: no cover
 
 
 SERVER_NAME = "search_lancedb"
+ALLOWED_DAEMON_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def build_daemon_url(host: str = "127.0.0.1", port: int = 8765) -> str:
+    """Build and validate a strictly loopback Streamable-HTTP MCP URL (#188)."""
+    cleaned = (host or "").strip().lower()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    if cleaned not in ALLOWED_DAEMON_HOSTS:
+        raise ValueError(
+            f"Refusing non-loopback daemon host '{host}': only 127.0.0.1, localhost, or ::1 are allowed."
+        )
+    if not (1 <= int(port) <= 65535):
+        raise ValueError(f"Invalid daemon port {port}: expected 1..65535")
+    url_host = f"[{cleaned}]" if ":" in cleaned else cleaned
+    return f"http://{url_host}:{int(port)}/mcp"
+
+
+def _validate_daemon_url(url: str) -> str:
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() not in ALLOWED_DAEMON_HOSTS:
+        raise ValueError(f"Refusing non-loopback MCP daemon URL: {url!r}")
+    return url.strip()
 
 
 def resolve_mcp_target(project_root: str | None = None, engine_root: str | None = None) -> tuple[str, str]:
@@ -138,8 +163,15 @@ def _write_json_atomic(path: Path, data: dict) -> None:
     _write_text_atomic(path, json.dumps(data, indent=2) + "\n", default_mode=0o600)
 
 
-def _upsert_standard_mcp_json(path: Path, venv_py: str, mcp_script: str, force: bool = False) -> bool:
-    """Update `{"mcpServers": {"search_lancedb": {"command": ..., "args": [...]}}}` while preserving extra user keys (#151)."""
+def _upsert_standard_mcp_json(
+    path: Path,
+    venv_py: str,
+    mcp_script: str,
+    force: bool = False,
+    *,
+    daemon_url: str | None = None,
+) -> bool:
+    """Update `{"mcpServers": {"search_lancedb": ...}}` while preserving extra user keys (#151, #188)."""
     try:
         data = _load_json_dict(path)
     except CorruptJsonConfigError as exc:
@@ -151,7 +183,7 @@ def _upsert_standard_mcp_json(path: Path, venv_py: str, mcp_script: str, force: 
         data["mcpServers"] = servers
 
     existing = servers.get(SERVER_NAME)
-    if not force and isinstance(existing, dict):
+    if not force and isinstance(existing, dict) and not daemon_url:
         ex_cmd = existing.get("command")
         ex_args = existing.get("args") or []
         ex_script = ex_args[0] if isinstance(ex_args, list) and ex_args else None
@@ -159,15 +191,29 @@ def _upsert_standard_mcp_json(path: Path, venv_py: str, mcp_script: str, force: 
             return True
 
     merged = dict(existing) if isinstance(existing, dict) else {}
-    merged["command"] = venv_py
-    merged["args"] = [mcp_script]
+    if daemon_url:
+        valid_url = _validate_daemon_url(daemon_url)
+        merged.pop("command", None)
+        merged.pop("args", None)
+        merged["url"] = valid_url
+    else:
+        merged.pop("url", None)
+        merged["command"] = venv_py
+        merged["args"] = [mcp_script]
     servers[SERVER_NAME] = merged
     _write_json_atomic(path, data)
     return True
 
 
-def _upsert_opencode_json(path: Path, venv_py: str, mcp_script: str, force: bool = False) -> bool:
-    """Update OpenCode `{"mcp": {"search_lancedb": ...}}` while preserving extra user keys (#151)."""
+def _upsert_opencode_json(
+    path: Path,
+    venv_py: str,
+    mcp_script: str,
+    force: bool = False,
+    *,
+    daemon_url: str | None = None,
+) -> bool:
+    """Update OpenCode `{"mcp": {"search_lancedb": ...}}` while preserving extra user keys (#151, #188)."""
     try:
         data = _load_json_dict(path)
     except CorruptJsonConfigError as exc:
@@ -181,15 +227,22 @@ def _upsert_opencode_json(path: Path, venv_py: str, mcp_script: str, force: bool
         data["mcp"] = mcp_map
 
     existing = mcp_map.get(SERVER_NAME)
-    if not force and isinstance(existing, dict):
+    if not force and isinstance(existing, dict) and not daemon_url:
         ex_cmd_list = existing.get("command") or []
         if isinstance(ex_cmd_list, list) and len(ex_cmd_list) >= 2:
             if _is_healthy_existing_entry(str(ex_cmd_list[0]), str(ex_cmd_list[1])):
                 return True
 
     merged = dict(existing) if isinstance(existing, dict) else {}
-    merged["type"] = merged.get("type") or "local"
-    merged["command"] = [venv_py, mcp_script]
+    if daemon_url:
+        valid_url = _validate_daemon_url(daemon_url)
+        merged.pop("command", None)
+        merged["type"] = "remote"
+        merged["url"] = valid_url
+    else:
+        merged.pop("url", None)
+        merged["type"] = "local"
+        merged["command"] = [venv_py, mcp_script]
     if "enabled" not in merged:
         merged["enabled"] = True
     mcp_map[SERVER_NAME] = merged
@@ -251,8 +304,9 @@ def _upsert_toml_mcp_section(
     *,
     include_enabled: bool = False,
     force: bool = False,
+    daemon_url: str | None = None,
 ) -> bool:
-    """Update `[mcp_servers.search_lancedb]` in Grok or Codex `config.toml` safely across Windows & POSIX (#194, #151)."""
+    """Update `[mcp_servers.search_lancedb]` in Grok or Codex `config.toml` safely across Windows & POSIX (#194, #151, #188)."""
     existing_text = path.read_text(encoding="utf-8") if path.is_file() else ""
     if existing_text.strip() and tomllib is not None:
         try:
@@ -261,7 +315,7 @@ def _upsert_toml_mcp_section(
             print(f"[WARN] Skipping TOML MCP registration (corrupt TOML preserved): {path}: {exc}", file=sys.stderr)
             return False
 
-    if not force and existing_text:
+    if not force and existing_text and not daemon_url:
         ex_cmd, ex_script = _extract_existing_toml_entry(existing_text)
         if _is_healthy_existing_entry(ex_cmd, ex_script):
             return True
@@ -280,6 +334,8 @@ def _upsert_toml_mcp_section(
                 continue
             if re.match(r"^command\s*=", stripped):
                 continue
+            if re.match(r"^url\s*=", stripped):
+                continue
             if re.match(r"^args\s*=", stripped):
                 if "[" in stripped and "]" not in stripped:
                     skip_multiline_args = True
@@ -290,11 +346,18 @@ def _upsert_toml_mcp_section(
         while preserved_lines and not preserved_lines[-1].strip():
             preserved_lines.pop()
 
-    lines = [
-        f"[mcp_servers.{SERVER_NAME}]",
-        f"command = {json.dumps(venv_py)}",
-        f"args = [{json.dumps(mcp_script)}]",
-    ]
+    if daemon_url:
+        valid_url = _validate_daemon_url(daemon_url)
+        lines = [
+            f"[mcp_servers.{SERVER_NAME}]",
+            f"url = {json.dumps(valid_url)}",
+        ]
+    else:
+        lines = [
+            f"[mcp_servers.{SERVER_NAME}]",
+            f"command = {json.dumps(venv_py)}",
+            f"args = [{json.dumps(mcp_script)}]",
+        ]
     if include_enabled and not has_enabled_key:
         lines.append("enabled = true")
     lines.extend(preserved_lines)
@@ -364,10 +427,13 @@ def register_all_harnesses(
     harnesses: Iterable[str] | None = None,
     detect_path_binaries: bool = True,
     engine_root: str | None = None,
+    daemon_url: str | None = None,
 ) -> list[str]:
-    """Register `search_lancedb` across `harnesses` (or auto-detected harnesses). Returns touched harness IDs."""
+    """Register `search_lancedb` across `harnesses` (default stdio, or opt-in localhost `daemon_url`)."""
     home = Path(home_dir).expanduser() if home_dir else Path.home()
     venv_py, mcp_script = resolve_mcp_target(project_root, engine_root=engine_root)
+    if daemon_url:
+        daemon_url = _validate_daemon_url(daemon_url)
 
     target_list = list(harnesses) if harnesses is not None else detect_harnesses(home, detect_path_binaries=detect_path_binaries)
     registered: list[str] = []
@@ -377,22 +443,36 @@ def register_all_harnesses(
         ok = False
         if key == "agy":
             cfg_path = home / ".gemini" / "config" / "mcp_config.json"
-            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force, daemon_url=daemon_url)
         elif key == "grok":
             cfg_path = home / ".grok" / "config.toml"
-            ok = _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=True, force=force)
+            ok = _upsert_toml_mcp_section(
+                cfg_path,
+                venv_py,
+                mcp_script,
+                include_enabled=True,
+                force=force,
+                daemon_url=daemon_url,
+            )
         elif key == "codex":
             cfg_path = home / ".codex" / "config.toml"
-            ok = _upsert_toml_mcp_section(cfg_path, venv_py, mcp_script, include_enabled=False, force=force)
+            ok = _upsert_toml_mcp_section(
+                cfg_path,
+                venv_py,
+                mcp_script,
+                include_enabled=False,
+                force=force,
+                daemon_url=daemon_url,
+            )
         elif key == "opencode":
             cfg_path = home / ".config" / "opencode" / "opencode.json"
-            ok = _upsert_opencode_json(cfg_path, venv_py, mcp_script, force=force)
+            ok = _upsert_opencode_json(cfg_path, venv_py, mcp_script, force=force, daemon_url=daemon_url)
         elif key == "cursor":
             cfg_path = home / ".cursor" / "mcp.json"
-            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force, daemon_url=daemon_url)
         elif key == "claude":
             cfg_path = home / ".claude.json"
-            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force)
+            ok = _upsert_standard_mcp_json(cfg_path, venv_py, mcp_script, force=force, daemon_url=daemon_url)
         if ok:
             registered.append(key)
 
@@ -422,7 +502,22 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="Comma-separated list (agy,grok,codex,opencode,cursor,claude) or 'auto' / 'all'",
     )
+    parser.add_argument(
+        "--daemon",
+        action="store_true",
+        help="Opt-in: register against shared localhost Streamable-HTTP daemon ('aim engine serve'); stdio remains default (#188)",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Loopback daemon host when --daemon is set (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="Loopback daemon port when --daemon is set (default: 8765)")
     args = parser.parse_args(argv)
+
+    daemon_url: str | None = None
+    if args.daemon:
+        try:
+            daemon_url = build_daemon_url(args.host, args.port)
+        except ValueError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 2
 
     engine_root = args.engine_root
     if engine_root is None and not args.no_engine:
@@ -432,7 +527,10 @@ def main(argv: list[str] | None = None) -> int:
             candidate = aim_engine.engine_root(home_dir=args.home)
             if aim_engine.is_installed(candidate):
                 engine_root = candidate
-        except Exception:
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("register_mcp.main.detect_engine", exc)
             engine_root = None
 
     if args.harnesses == "auto":
@@ -445,11 +543,15 @@ def main(argv: list[str] | None = None) -> int:
     touched = register_all_harnesses(
         project_root=args.project_root,
         home_dir=args.home,
-        force=args.force,
+        force=args.force or bool(daemon_url),
         harnesses=selected,
         engine_root=engine_root,
+        daemon_url=daemon_url,
     )
-    target = f"shared engine ({engine_root})" if engine_root else "project engine"
+    if daemon_url:
+        target = f"shared HTTP daemon ({daemon_url})"
+    else:
+        target = f"shared engine ({engine_root})" if engine_root else "project engine"
     print(f"    [*] Registered search_lancedb MCP server for {target}: {', '.join(touched)}")
     return 0
 

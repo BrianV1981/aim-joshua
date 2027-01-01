@@ -405,21 +405,103 @@ def rollback(root: str | None = None) -> dict:
     return status(resolved)
 
 
+def serve_engine(
+    *,
+    root: str | None = None,
+    fallback_os_dir: str | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    transport: str = "streamable-http",
+) -> int:
+    """Run the optional shared localhost Streamable-HTTP/SSE MCP server (#188)."""
+    import sys
+    from mcp_lancedb import validate_loopback_host
+
+    bind_host = validate_loopback_host(host)
+    if not (1 <= int(port) <= 65535):
+        raise ValueError(f"Invalid port {port}: expected 1..65535")
+    if transport not in ("streamable-http", "sse"):
+        raise ValueError(f"Invalid HTTP transport '{transport}' (expected 'streamable-http' or 'sse')")
+
+    resolved = engine_root(explicit=root)
+    if is_installed(resolved):
+        py_exe, script = engine_paths(resolved)
+    elif fallback_os_dir:
+        cand_script = os.path.join(fallback_os_dir, ".aim_core", "mcp_lancedb.py")
+        from config_utils import resolve_venv_python
+
+        py_exe = resolve_venv_python(fallback_os_dir)
+        script = cand_script
+    else:
+        here_core = os.path.dirname(os.path.abspath(__file__))
+        py_exe = sys.executable
+        script = os.path.join(here_core, "mcp_lancedb.py")
+
+    if not os.path.isfile(script):
+        raise RuntimeError(f"MCP server script not found at {script}. Run './aim engine sync' first.")
+
+    endpoint_suffix = "/mcp" if transport == "streamable-http" else "/sse"
+    url_host = f"[{bind_host}]" if ":" in bind_host else bind_host
+    print(
+        f"[MCP DAEMON] Serving shared LanceDB MCP on http://{url_host}:{int(port)}{endpoint_suffix} "
+        f"(transport={transport}, strict per-project isolation)",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        return subprocess.call(
+            [
+                py_exe,
+                script,
+                "--transport",
+                transport,
+                "--host",
+                bind_host,
+                "--port",
+                str(int(port)),
+            ]
+        )
+    except KeyboardInterrupt:
+        return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    import sys
 
     parser = argparse.ArgumentParser(description="Manage the shared J.O.S.H.U.A. MCP engine.")
     parser.add_argument(
         "action",
         nargs="?",
         default="status",
-        choices=("status", "sync", "install", "update", "rollback"),
+        choices=("status", "sync", "install", "update", "rollback", "serve"),
     )
     parser.add_argument("--source", default=None, help="Engine source joshua_os/ directory (defaults to this install)")
     parser.add_argument("--engine-root", default=None, help="Override the shared engine root")
     parser.add_argument("--force", action="store_true", help="Allow downgrades / rebuild the venv")
     parser.add_argument("--skip-deps", action="store_true", help="Copy code without touching the venv")
+    parser.add_argument("--host", default="127.0.0.1", help="Loopback bind host for 'serve' (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="TCP port for 'serve' (default: 8765)")
+    parser.add_argument(
+        "--transport",
+        choices=("streamable-http", "sse"),
+        default="streamable-http",
+        help="HTTP transport for 'serve' (default: streamable-http)",
+    )
     args = parser.parse_args(argv)
+
+    if args.action == "serve":
+        try:
+            return serve_engine(
+                root=args.engine_root,
+                fallback_os_dir=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                host=args.host,
+                port=args.port,
+                transport=args.transport,
+            )
+        except (ValueError, RuntimeError) as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 2
 
     if args.action == "status":
         info = status(args.engine_root)

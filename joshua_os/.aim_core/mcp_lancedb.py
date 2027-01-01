@@ -37,6 +37,21 @@ from fastmcp import FastMCP, Context
 
 # Create the MCP server
 mcp = FastMCP("LanceDB Search Server")
+_SERVER_TRANSPORT = "stdio"
+ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def validate_loopback_host(host: str) -> str:
+    """Enforce localhost-only binding for the optional shared HTTP MCP daemon (#188)."""
+    cleaned = (host or "").strip().lower()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    if cleaned not in ALLOWED_LOOPBACK_HOSTS:
+        raise ValueError(
+            f"Refusing non-loopback host '{host}': shared MCP HTTP daemon binds strictly to loopback "
+            "(127.0.0.1, localhost, or ::1)."
+        )
+    return cleaned
 
 
 def _uri_to_local_path(uri: str) -> str:
@@ -72,8 +87,79 @@ def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _resolve_workspace(ctx: Context = None) -> str:
-    """Resolve the active project workspace from the MCP payload, env, or cwd."""
+def _extract_http_workspace() -> tuple[bool, str | None]:
+    """Inspect active FastMCP HTTP request headers/query params when running over Streamable-HTTP/SSE (#188)."""
+    is_http = _SERVER_TRANSPORT != "stdio"
+    headers: dict = {}
+    req = None
+    try:
+        from fastmcp.server.dependencies import get_http_headers, get_http_request
+
+        try:
+            headers = get_http_headers() or {}
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("mcp_lancedb._extract_http_workspace.headers", exc)
+        try:
+            req = get_http_request()
+        except RuntimeError:
+            req = None
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("mcp_lancedb._extract_http_workspace.request", exc)
+    except Exception as exc:
+        from aim_logging import log_swallowed
+
+        log_swallowed("mcp_lancedb._extract_http_workspace.import", exc)
+
+    if req is not None or headers:
+        is_http = True
+
+    norm_headers = {str(k).lower(): str(v).strip() for k, v in headers.items() if v}
+    for h_key in ("x-aim-workspace", "x-workspace-root", "x-mcp-workspace"):
+        val = norm_headers.get(h_key)
+        if val:
+            return is_http, _uri_to_local_path(val)
+
+    raw_folders = norm_headers.get("x-workspace-folders")
+    if raw_folders:
+        if raw_folders.startswith("["):
+            try:
+                import json
+
+                parsed = json.loads(raw_folders)
+                if isinstance(parsed, list) and parsed:
+                    first = parsed[0]
+                    uri = first.get("uri", "") if isinstance(first, dict) else str(first)
+                    if uri:
+                        return is_http, _uri_to_local_path(uri)
+            except Exception as exc:
+                from aim_logging import log_swallowed
+
+                log_swallowed("mcp_lancedb._extract_http_workspace.folders_json", exc)
+        else:
+            return is_http, _uri_to_local_path(raw_folders)
+
+    if req is not None:
+        try:
+            q_ws = req.query_params.get("workspace", "").strip()
+            if q_ws:
+                return is_http, _uri_to_local_path(q_ws)
+        except Exception as exc:
+            from aim_logging import log_swallowed
+
+            log_swallowed("mcp_lancedb._extract_http_workspace.query_param", exc)
+
+    return is_http, None
+
+
+def _resolve_workspace(ctx: Context = None, explicit_workspace: str | None = None) -> str:
+    """Resolve the active project workspace from explicit arg, MCP payload, HTTP headers, or stdio env/cwd."""
+    if explicit_workspace and explicit_workspace.strip():
+        return _uri_to_local_path(explicit_workspace.strip())
+
     workspace_path = None
 
     if ctx and hasattr(ctx, "request_context"):
@@ -91,7 +177,14 @@ def _resolve_workspace(ctx: Context = None) -> str:
                 if not workspace_path and extra.get("rootUri"):
                     workspace_path = _uri_to_local_path(str(extra["rootUri"]))
 
+    is_http, http_ws = _extract_http_workspace()
+    if not workspace_path and http_ws:
+        workspace_path = http_ws
+
     if not workspace_path:
+        # Shared HTTP daemon mode MUST NEVER fall back to daemon startup cwd or AIM_WORKSPACE_ROOT (#188, #141).
+        if is_http:
+            return ""
         env_ws = os.environ.get("AIM_WORKSPACE_ROOT", "").strip()
         if env_ws:
             workspace_path = _uri_to_local_path(env_ws)
@@ -389,11 +482,12 @@ def _execute_memory_search(
     query: str,
     top_k: int = 10,
     include_sessions: bool = True,
+    workspace_path: str | None = None,
     ctx: Context = None,
 ) -> str:
     t0 = time.perf_counter()
-    workspace_path = _resolve_workspace(ctx)
-    db_path, subfolder_dbs, error = _resolve_db_path(workspace_path)
+    resolved_ws = _resolve_workspace(ctx, explicit_workspace=workspace_path)
+    db_path, subfolder_dbs, error = _resolve_db_path(resolved_ws)
     if error:
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         _record_mcp_telemetry(
@@ -401,11 +495,11 @@ def _execute_memory_search(
             hits=0,
             latency_ms=elapsed_ms,
             db_path=None,
-            workspace_path=workspace_path,
+            workspace_path=resolved_ws,
             top_k=top_k,
             fail_closed=True,
         )
-        return _fail_closed(workspace_path, error)
+        return _fail_closed(resolved_ws, error)
 
     # One shared engine: always import the code that is actually running this server.
     if _current_dir not in sys.path:
@@ -427,11 +521,11 @@ def _execute_memory_search(
             results.sort(key=lambda r: r.get("score", 0.0), reverse=True)
             results = results[:top_k]
             db_label = "[umbrella] " + ", ".join(name for name, _ in subfolder_dbs)
-            freshness = {"chunks": None, "sessions": None, "indexed_age": None, "stale": False}
+            freshness = {"chunks": None, "sessions": None, "indexed_age": None, "stale": False, "bloated": False}
         else:
             results = perform_search(query, top_k=top_k, db_path=db_path, **extra_kw)
             db_label = db_path
-            freshness = _get_db_freshness(db_path, workspace_path=workspace_path)
+            freshness = _get_db_freshness(db_path, workspace_path=resolved_ws)
 
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         top_score = max((float(r.get("score", 0.0) or 0.0) for r in (results or [])), default=0.0)
@@ -440,7 +534,7 @@ def _execute_memory_search(
             hits=len(results or []),
             latency_ms=elapsed_ms,
             db_path=db_path or db_label,
-            workspace_path=workspace_path,
+            workspace_path=resolved_ws,
             top_k=top_k,
             top_score=top_score,
             fail_closed=False,
@@ -489,6 +583,7 @@ def search_lancedb(
     query: str,
     top_k: int = 10,
     include_sessions: bool = True,
+    workspace_path: str | None = None,
     ctx: Context = None,
 ) -> str:
     """Recall this project's institutional memory (wiki pages, architectural decisions, operational mandates, indexed docs, and sealed session history) using hybrid semantic + BM25 search.
@@ -500,11 +595,13 @@ def search_lancedb(
         query: Natural-language question or keywords to search across project memory.
         top_k: Maximum ranked memory fragments to return (default 10).
         include_sessions: Also search sealed session Flight Records in joshua_os/archive/history.db (default True).
+        workspace_path: Optional explicit workspace root (required for HTTP daemon clients lacking workspace headers).
     """
     return _execute_memory_search(
         query=query,
         top_k=top_k,
         include_sessions=include_sessions,
+        workspace_path=workspace_path,
         ctx=ctx,
     )
 
@@ -514,6 +611,7 @@ def recall_memory(
     query: str,
     top_k: int = 10,
     include_sessions: bool = True,
+    workspace_path: str | None = None,
     ctx: Context = None,
 ) -> str:
     """Alias for search_lancedb: recall this project's architectural decisions, wiki lore, operational mandates, and sealed session history via hybrid semantic + BM25 search.
@@ -522,18 +620,64 @@ def recall_memory(
         query: Natural-language question or keywords to recall from project memory.
         top_k: Maximum ranked memory fragments to return (default 10).
         include_sessions: Also search sealed session Flight Records in joshua_os/archive/history.db (default True).
+        workspace_path: Optional explicit workspace root (required for HTTP daemon clients lacking workspace headers).
     """
     return _execute_memory_search(
         query=query,
         top_k=top_k,
         include_sessions=include_sessions,
+        workspace_path=workspace_path,
         ctx=ctx,
     )
 
 
-def main():
-    """Console-script entry point for the MCP server (stdio transport)."""
-    mcp.run(transport="stdio")
+def main(argv: list[str] | None = None):
+    """Console-script entry point for the MCP server (`stdio` default or optional localhost `streamable-http`, #188)."""
+    global _SERVER_TRANSPORT
+    import argparse
+
+    parser = argparse.ArgumentParser(description="J.O.S.H.U.A. LanceDB MCP Server")
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "streamable-http", "sse"),
+        default="stdio",
+        help="MCP transport ('stdio' default; 'streamable-http' for shared localhost daemon)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback bind host for HTTP transports (strictly 127.0.0.1, localhost, or ::1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="TCP port for HTTP transports (default: 8765)",
+    )
+    args = parser.parse_args(argv)
+
+    if args.transport == "stdio":
+        _SERVER_TRANSPORT = "stdio"
+        mcp.run(transport="stdio", show_banner=False)
+        return 0
+
+    try:
+        bind_host = validate_loopback_host(args.host)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(2)
+    if not (1 <= int(args.port) <= 65535):
+        print(f"[ERROR] Invalid port {args.port}: expected 1..65535", file=sys.stderr)
+        sys.exit(2)
+
+    _SERVER_TRANSPORT = args.transport
+    mcp.run(
+        transport=args.transport,
+        host=bind_host,
+        port=int(args.port),
+        show_banner=False,
+    )
+    return 0
 
 
 if __name__ == "__main__":

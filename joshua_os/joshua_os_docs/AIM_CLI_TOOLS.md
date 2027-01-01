@@ -48,8 +48,8 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
 * **`aim health` / `aim clean [--immediate]` / `aim purge [--yes]` / `aim uninstall [--yes] [--purge-memory]`**: Rolling archive + LanceDB compaction (`optimize()` lives here, not in the index hot path), `joshua_os/` memory reset, and host-safe uninstallation.
 
 ## 5. Shared Engine, Workspace & Automation
-* **`aim engine status | sync | install | update | rollback [--engine-root <dir>] [--force] [--skip-deps]`**
-  * *Usage:* Manages the single shared MCP engine at `~/.aim/engine` (override `AIM_ENGINE_ROOT`). `sync` stages code into a temp dir and swaps it with `os.replace`, archives the prior engine at `~/.aim/engine.prev`, and verifies `lancedb`/`tantivy`/`fastmcp` imports; `rollback` restores the `engine.prev` snapshot (#141, #150). Register the engine path, never a project-local `mcp_lancedb.py`.
+* **`aim engine status | sync | install | update | rollback | serve [--engine-root <dir>] [--force] [--skip-deps] [--port 8765]`**
+  * *Usage:* Manages the single shared MCP engine at `~/.aim/engine` (override `AIM_ENGINE_ROOT`). `sync` stages code into a temp dir and swaps it with `os.replace`, archives the prior engine at `~/.aim/engine.prev`, and verifies `lancedb`/`tantivy`/`fastmcp` imports; `rollback` restores the `engine.prev` snapshot; `serve` launches an optional loopback-only (`127.0.0.1`) Streamable-HTTP shared MCP daemon (`stdio` remains default) (#141, #150, #188). Register the engine path, never a project-local `mcp_lancedb.py`.
 * **`aim init [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**
   * *Usage:* Initializes/configures a workspace (`AGENTS.md` template, Antigravity hooks, consumer `.gitignore`; `--clean` seeds `default_lance`, `--reinstall` backs up `CONFIG.json.bak`, and `--uninstall` delegates safely to `aim uninstall`, #199).
 * **`aim status` / `aim core-memory` / `aim config` (`tui`)**
