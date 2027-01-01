@@ -1,3 +1,14 @@
+## [2027-01-01] ingest | `aim-joshua==1.10.0` Published Live to PyPI & GitHub Releases (`#164`, `#166`, `#145`, `#147` CLOSED), Shared Engine Synced to `v1.10.0`, & Pass 18 Audit Dispatched
+
+- **4-Leg Matrix CI Verified & `#164`, `#166`, `#145`, `#147` Closed (`528808a5`):**
+  - Confirmed 4-leg matrix CI `53198841795` (`ubuntu-latest` Python `3.10`/`3.12`, `macos-latest` `3.12`, `windows-latest` `3.12`) and `gitleaks` `53198841769` green on `528808a5` (plus `53199355639` + `53199355531` green on `ad12105c`), closed `#164`, `#166`, `#145`, and `#147`, marked all four `Done` on Project `#7` (`0` `aim-joshua` issues remaining `In Progress`), and pruned all stale remote and local `archive-fix/*` branches.
+- **`aim-joshua==1.10.0` Live on PyPI & GitHub Releases (`53205298424`):**
+  - Tagged and pushed `v1.10.0` (`528808a5`); GitHub Actions `Release` run `53205298424` passed tag parity, clean-venv `requirements.lock` + full `pytest` verification, OIDC Trusted Publishing to PyPI (`https://pypi.org/project/aim-joshua/1.10.0/` with PEP 740 digital attestations), and GitHub Release `v1.10.0` publishing (`aim_joshua-1.10.0-py3-none-any.whl`, `aim_joshua-1.10.0.tar.gz`, deterministic `aim-joshua-v1.10.0.zip`, `SHA256SUMS.txt`, and structured `RELEASE_NOTES.md`).
+  - Verified live clean-venv `pip install --no-cache-dir aim-joshua==1.10.0` (`aim --help`, `importlib.metadata` `1.10.0`, bundled `NOTICE` + `templates/default_AGENTS.md`, `mcp_lancedb:main`, and `aim_demo`).
+- **Shared Engine `v1.10.0` Sync, Reader-Safe Compaction, & Fleet Dispatches:**
+  - Upgraded `~/.aim/engine` to `v1.10.0` via `./aim engine sync` (re-registering `search_lancedb` across `agy`, `grok`, `codex`, `opencode`, and `claude`), ran reader-safe `./aim clean` (`156` files / `14.33 MB` -> `8` files / `1.12 MB`), verified `./aim doctor` and `./aim health` (`0` warnings), notified `aim-ecosystem` of live `v1.10.0` catalog facts via A-Mail, and dispatched `aim-auditor` Pass 18 delta certification (`v1.9.0`–`v1.10.0`).
+- Updated `pages/operations.md` and `HANDOFF.md`.
+
 ## [2027-01-01] ingest | Epic `#142` Proof, Quality & Security Deliverables Shipped (`#170`, `#168`, `#169` CLOSED; `#164`, `#166`, `#145`, `#147` + `v1.10.0` Promoted to `main`)
 
 - **`#170` Turnkey 60-Second Showcase Shipped (`34c241bd` / `e42f5477`, 4-leg matrix CI `53194340775` + `gitleaks` `53194340714` green, `#170` CLOSED & Done):**
