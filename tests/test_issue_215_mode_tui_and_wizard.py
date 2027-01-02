@@ -85,6 +85,7 @@ def test_mode_switch_roundtrip_preserves_custom_developer_and_vessel_state_offli
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -111,6 +112,7 @@ def test_mode_switch_roundtrip_preserves_custom_developer_and_vessel_state_offli
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=45,
     )
@@ -139,6 +141,7 @@ def test_mode_switch_roundtrip_preserves_custom_developer_and_vessel_state_offli
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -161,6 +164,7 @@ def test_mode_switch_roundtrip_preserves_custom_developer_and_vessel_state_offli
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=45,
     )
@@ -203,6 +207,7 @@ def test_mode_switch_roundtrip_preserves_custom_developer_and_vessel_state_offli
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=45,
     )
@@ -245,6 +250,7 @@ def test_workspace_born_in_vessel_mode_converts_cleanly_to_developer_via_aim_ini
         cwd=str(seat),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=45,
     )
@@ -255,6 +261,7 @@ def test_workspace_born_in_vessel_mode_converts_cleanly_to_developer_via_aim_ini
         cwd=str(seat),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -280,6 +287,7 @@ def test_upstream_kernel_guard_refuses_mode_switch_on_aim_joshua_repo(tmp_path):
         cwd=WORKTREE_ROOT,
         env=_hermetic_env(fake_home),
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -315,6 +323,7 @@ def test_cockpit_tui_snapshot_cli_and_interactive_mode_switch(tmp_path, monkeypa
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -329,6 +338,7 @@ def test_cockpit_tui_snapshot_cli_and_interactive_mode_switch(tmp_path, monkeypa
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=30,
     )
@@ -423,6 +433,7 @@ def test_guided_installer_wizard_subprocess_and_headless_guard(tmp_path):
         input=wizard_stdin,
         env=_hermetic_env(fake_home),
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=60,
     )
@@ -462,6 +473,7 @@ def test_guided_installer_wizard_subprocess_and_headless_guard(tmp_path):
         stdin=subprocess.DEVNULL,
         env=_hermetic_env(fake_home),
         capture_output=True,
+        encoding="utf-8",
         text=True,
         timeout=60,
     )
