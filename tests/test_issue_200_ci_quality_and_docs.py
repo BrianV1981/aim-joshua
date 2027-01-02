@@ -88,6 +88,7 @@ def test_zero_bare_except_and_complete_subprocess_timeout_sweep():
         "aim_router.py",
         "aim_engine.py",
         "aim_config.py",
+        "aim_relay.py",
         "mode_switcher.py",
     )
     untimed: list[str] = []

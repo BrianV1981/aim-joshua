@@ -64,6 +64,7 @@ py-modules = [
     "aim_init",
     "aim_logging",
     "aim_projects",
+    "aim_relay",
     "aim_router",
     "aim_vault",
     "aim_vessel",

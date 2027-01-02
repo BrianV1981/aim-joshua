@@ -326,6 +326,21 @@ def cmd_vessel(args):
     sys.exit(2)
 
 
+def cmd_relay(args):
+    """Execute verified 5-stage in-place session relay, Turn-1 HANDOFF pinning, or ticket-tagged session rename (#216)."""
+    try:
+        from aim_relay import execute_relay_args
+    except ImportError as exc:
+        if getattr(args, "as_json", False):
+            print(json.dumps({"ok": False, "error": f"aim_relay module unavailable: {exc}"}, indent=2))
+        else:
+            print(f"[ERROR] aim_relay module unavailable: {exc}", file=sys.stderr)
+        sys.exit(1)
+    rc = int(execute_relay_args(args, default_workspace=BASE_DIR))
+    if rc != 0:
+        sys.exit(rc)
+
+
 def cmd_mode(args):
     """Inspect or losslessly switch workspace operating mode: developer <-> auto (vessel) (#215)."""
     try:
@@ -2132,6 +2147,18 @@ def build_parser() -> argparse.ArgumentParser:
     compact_ho_parser.add_argument("--dry-run", action="store_true", help="Preview compaction savings without writing")
     compact_ho_parser.add_argument("--json", action="store_true", help="Emit structured JSON output")
 
+    relay_parser = subparsers.add_parser(
+        "relay",
+        help="Verified 5-stage in-place session rotation, Turn-1 HANDOFF pinning, and ticket-tagged session renamer (#216)",
+    )
+    try:
+        from aim_relay import configure_relay_parser
+
+        configure_relay_parser(relay_parser)
+    except ImportError:
+        relay_parser.add_argument("relay_command", nargs="?", default="run")
+        relay_parser.add_argument("--json", action="store_true", dest="as_json")
+
     seat_backup_parser = subparsers.add_parser(
         "seat-backup",
         help="Create, verify, or restore SQLite-safe & rclone-crypt encrypted Vessel seat backups (#210)",
@@ -2471,6 +2498,7 @@ COMMAND_HANDLERS = {
     "index": cmd_index,
     "handoff": cmd_handoff,
     "pulse": cmd_handoff,
+    "relay": cmd_relay,
     "push": cmd_push,
     "handoff-vnext": cmd_handoff_vnext,
     "delegate": cmd_delegate,
@@ -2527,6 +2555,11 @@ def main():
     _ensure_utf8_stdio()
     if not (len(sys.argv) > 1 and sys.argv[1] == "recall-hook"):
         ensure_hooks_mapped()
+    if len(sys.argv) >= 2 and sys.argv[1] == "relay":
+        if len(sys.argv) == 2 or (
+            sys.argv[2] not in ("run", "status", "rename", "_worker", "-h", "--help")
+        ):
+            sys.argv = [sys.argv[0], "relay", "run", *sys.argv[2:]]
     parser = build_parser()
 
     if len(sys.argv) == 1:
