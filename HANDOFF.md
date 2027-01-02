@@ -1,6 +1,6 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2027-01-02T01:00:00-05:00
+> **Updated:** 2027-01-02T01:10:19-05:00
 > **Updated by:** Antigravity CLI (session `e9d8ad42-6f8f-4c5e-a09b-c0131f5c41d9`)
 > **Priority Mission:** EPIC `#208` + `#213` + `#214` COMPLETE & CLOSED (`aim-joshua==1.11.1` PASS 20 `A+`; 4-OS CI `53256333571` GREEN; ZERO-GITOPS VESSEL HANDBOOK & CONTEXT-BUDGET GOVERNANCE LIVE). NEXT: OPERATOR-SELECTED EPIC `#142` P2/P3 SLICE (`#143` strictly approval-gated + `git bundle` first).
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
@@ -33,7 +33,7 @@ J.O.S.H.U.A. is the CLI-agnostic OS brain for A.I.M. agents: nested `joshua_os/`
 ---
 
 ## 2. YOUR MISSION: EXECUTE NEXT OPERATOR-SELECTED EPIC `#142` P2/P3 DELIVERABLE
-Repo is clean on `main` at `37f60206` (`aim-joshua==1.11.1` on PyPI, Pass 20 Grade `A+`, 4-OS CI `53256333571` + `gitleaks` green, `237 passed, 1 skipped`, `56.66%` coverage; Epic `#208`, `#213`, & `#214` Done on Project `#7`; WSL2 & Win11 `~/.aim/engine` synced). Never start `#143` without explicit Operator approval + `git bundle` backup.
+Repo is clean on `main` (`37f60206` / `a4eae3e1`; `aim-joshua==1.11.1` on PyPI, Pass 20 Grade `A+`, 4-OS CI `53256333571` + `gitleaks` green, `237 passed, 1 skipped`, `56.66%` coverage; Epic `#208`, `#213`, & `#214` Done on Project `#7`; WSL2 & Win11 `~/.aim/engine` synced). Never start `#143` without explicit Operator approval + `git bundle` backup.
 
 ### Execution Queue (Remaining Epic `#142` P2/P3 Backlog — Claim via `./aim projects in-progress <id>` + `./aim fix <id>`)
 #### 1️⃣ CLI & Engine UX Polish (`#174`, `#175`, `#176`)
@@ -82,7 +82,7 @@ Follow strict GitOps workflow for any future tasks:
 - **OpenCode Skills ≠ Slash Commands:** Use `opencode debug skill` and `@<id>` in plain text; `handoff_pulse_generator.py` is `./aim handoff`, not the `aim-handoff` skill.
 - **Public Repo Redaction Gate (`JOSH-042`):** `tests/test_v1_1_2_remediation.py` enforces zero-leak checks across tracked files for raw host user paths and private client/brand tokens. Never write private project names or raw `/home/<user>` paths into `HANDOFF.md`, `memory-wiki/`, or public GitHub issues.
 - **Windows `aim.cmd` Self-Delete & LF Parity (`#135`, `#183`, `#214`):** Keep `(goto) 2>nul &` in `aim.cmd` and keep UTF-8 env assignments *after* `(goto) 2>nul &`. Use `newline="\n"` in atomic file writers so byte budgets match identically on Windows and POSIX.
-- **Telemetry & Log Test Isolation (`#148`, `#177`):** `tests/conftest.py` isolates `AIM_ENGINE_ROOT`, `AIM_TELEMETRY_PATH`, and `AIM_LOG_PATH`; never write test telemetry/logs to `~/.aim/` or log raw query text by default.
+- **Telemetry & Log Test Isolation (`#148`, `#177`):** `tests/conftest.py` isolates `AIM_ENGINE_ROOT`, `AIM_TELEMETRY_PATH`, and `AIM_LOG_PATH` (note: `test_issue_127` imports `.aim_core` from a temp consumer dir if run before `test_i*`, so evict non-`_CORE_DIR` `sys.modules` entries in `conftest.py` when touching test fixtures); never write test logs to `~/.aim/`.
 - **PyPI Trusted Publishing & Partial-Upgrade Guards (`#159`, `#192`, `#202`):** Release via `release.yml` (bump all 5 version locations, re-bake `default_lance`, tag `vX.Y.Z`, push tag — never manual `twine upload`). Guard optional `.aim_core` imports in `aim_cli.py`/`aim_doctor.py` (`aim_logging`, `process_utils`, `aim_vessel`, `vessel_backup`, `context_budget`) with `try/except ImportError` for partial consumer upgrades.
 - **Fail-Closed Offline Index (`#156`, `#195`):** `./aim index` aborts before mutating LanceDB when embeddings are offline (`rc=1`); pass `--allow-lexical-only` only when FTS-only recall is intentional.
 - **Retired Standalone Forks & External Projects (`#208`–`#211`):** `aim-vessel`, `aim-claude`, `aim-grok`, `aim-antigravity`, `aim-opencode`, and the private vessel DNA fork are cold-bundled (`~/aim_legacy_archive/cold_vault_20270101_epic208/`) and archived on GitHub. Side projects (`~/aim-agents/flow-creator`, `aim-trajectory`, `aim-grammar`, `aim-qa`) remain external to `aim-joshua`.
