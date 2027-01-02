@@ -1026,11 +1026,14 @@ def main(argv: list[str] | None = None) -> int:
     embedding_endpoint = args.embedding_endpoint
     enable_recall_hook = bool(args.enable_recall_hook)
 
+    explicit_headless = bool(
+        args.headless or os.environ.get("AIM_HEADLESS", "").strip().lower() in ("1", "true", "yes")
+    )
     should_run_wizard = False
-    if not args.headless and not _is_headless_environment():
+    if not explicit_headless:
         if args.wizard:
             should_run_wizard = True
-        elif chosen_mode is None and sys.stdout is not None and sys.stdout.isatty():
+        elif chosen_mode is None and not _is_headless_environment() and sys.stdout is not None and sys.stdout.isatty():
             should_run_wizard = True
 
     if should_run_wizard:

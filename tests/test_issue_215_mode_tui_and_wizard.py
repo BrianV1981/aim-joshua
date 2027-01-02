@@ -21,8 +21,14 @@ if CORE_DIR not in sys.path:
 
 
 def _hermetic_env(fake_home: Path) -> dict[str, str]:
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("AIM_HEADLESS", "AIM_INSTALL_MODE")
+    }
     return {
-        **os.environ,
+        **clean,
+        "CI": "true",
         "HOME": str(fake_home),
         "USERPROFILE": str(fake_home),
         "AIM_ENGINE_ROOT": str(fake_home / ".aim" / "engine"),
