@@ -63,6 +63,7 @@ jobs:
           /tmp/release-verify-venv/bin/python -m pip install -r joshua_os/requirements-dev.txt
           /tmp/release-verify-venv/bin/python -m pip install --no-deps dist/*.whl
           /tmp/release-verify-venv/bin/aim --help
+          /tmp/release-verify-venv/bin/aim-vessel --help
           /tmp/release-verify-venv/bin/python -c "import mcp_lancedb; assert callable(mcp_lancedb.main)"
           ln -sfn /tmp/release-verify-venv joshua_os/venv
           /tmp/release-verify-venv/bin/python -m pytest tests/ -W error::DeprecationWarning

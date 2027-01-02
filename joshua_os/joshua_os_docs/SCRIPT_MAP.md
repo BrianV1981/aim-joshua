@@ -1,4 +1,4 @@
-# The Codebase Map (`joshua_os/` — v1.10.0)
+# The Codebase Map (`joshua_os/` — v1.11.0)
 
 This document maps every active Python module and hook in `joshua_os/`. Use it to locate exact implementation boundaries before modifying engine behavior.
 
@@ -23,11 +23,12 @@ This document maps every active Python module and hook in `joshua_os/`. Use it t
 * **`aim_cli.py`**: Primary CLI entry point (`COMMAND_HANDLERS`), GitOps worktree commands (`bug`, `bug-operator`, `fix`, `promote`, `push`, `prune-remote`, `merge-batch`), and release-pinned Zip-Slip-guarded `cmd_update`.
 * **`cli_memory.py`**: Memory, cartridge, and lifecycle handlers (`sessions`, `search-sessions`, `stats`, `bake`, `exchange`, `jack-in`, `unplug`, `clean`, `audit`, `recall`, `OS_DIR`-scoped `purge`, and host-safe `uninstall`).
 * **`cli_vault.py`**: CLI handlers for `vault`, `handoff-vnext`, `agy-blackbox`, `grok-blackbox`, `codex-blackbox`, and `WHERE session_id = ?`-scoped `opencode-blackbox`.
-* **`bootstrap_install.py`**: Pure-Python cross-platform installer (`--mode clean|agent|core`) invoked by `install*.sh` and `install*.ps1`.
-* **`aim_init.py`**: Workspace initializer, `AGENTS.md` template/persona provisioner, non-destructive Antigravity hook registrar, and POSIX `tmux` onboarding launcher.
+* **`bootstrap_install.py`**: Pure-Python cross-platform installer (`--mode clean|agent|core|vessel`) invoked by `install*.sh` and `install*.ps1`.
+* **`aim_init.py`**: Workspace initializer (`--mode developer|vessel`), `AGENTS.md` template/persona/Vessel provisioner, non-destructive Antigravity hook registrar, and POSIX `tmux` onboarding launcher.
 * **`register_mcp.py` & `agy_workspace_trust.py`**: Non-destructive `search_lancedb` MCP auto-registration (preserving JSONC/malformed user files) and Antigravity trusted-workspace registration.
 * **`aim_projects.py`**: GitHub Projects v2 GraphQL/`gh project` Kanban integration (`board`, `in-progress`, `done`, `blocked`, `doctor`).
-* **`aim_vessel.py` & `vessel/`**: Autopilot ("Easy Mode") Vessel seat runtime (`VesselConfig`, Option-1A 5-table `conversations.db` SQLite WAL `BatonRelayStore` with `300k/500k` rollover & FTS5 search, `VesselMemory` with `redact_secrets()` & service-group-safe `o-rwx` ACLs, `ToolRegistry` Two-Tier Autonomy & `inbound_email` firewall, `scaffold_seat()`, and `aim-vessel` CLI compatibility shim) (#208, #209).
+* **`aim_vessel.py` & `vessel/`**: Autopilot ("Easy Mode") Vessel seat runtime (`VesselConfig`, Option-1A 5-table `conversations.db` SQLite WAL `BatonRelayStore` with `300k/500k` rollover & FTS5 search, `VesselMemory` with `redact_secrets()` & service-group-safe `o-rwx` ACLs, `ToolRegistry` Two-Tier Autonomy & `inbound_email` firewall, `scaffold_seat()`, `prune_developer_docs_for_vessel_seat()`, and `aim-vessel` CLI compatibility shim) (#208, #209, #210).
+* **`vessel_backup.py`**: SQLite online-backup (`sqlite3.Connection.backup()`) seat snapshotter, tar-slip/link-guarded restore verifier, and fail-closed client-side encrypted `rclone crypt` cloud uploader (`aim seat-backup` / `aim vessel backup`) (#210).
 * **`aim_config.py`, `aim_demo.py`, `aim_doctor.py`, `aim_batch_merge.py`, `aim_delegate.py`, `aim_router.py`**: Interactive configuration menu, self-contained 60-second worktree/vault/memory showcase (`aim demo`, #170), dependency validator, batch branch merger, parallel file analyzer, and hook path router.
 
 ---

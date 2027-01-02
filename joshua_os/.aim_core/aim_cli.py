@@ -285,6 +285,63 @@ def cmd_demo(args):
     run_script(os.path.join(AIM_CORE_DIR, "aim_demo.py"), demo_args)
 
 
+VESSEL_BLOCKED_GITOPS_COMMANDS = frozenset(
+    {
+        "fix",
+        "promote",
+        "push",
+        "projects",
+        "project",
+        "prune-remote",
+        "merge-batch",
+        "bug",
+        "bug-operator",
+    }
+)
+
+
+def _is_active_vessel_workspace(workspace_dir: str) -> bool:
+    """Return True when `workspace_dir` is an Autopilot (`--mode vessel`) seat (#210)."""
+    try:
+        from aim_vessel import is_vessel_workspace
+
+        return bool(is_vessel_workspace(workspace_dir))
+    except ImportError:
+        return os.path.isfile(os.path.join(workspace_dir, "config", "vessel.json"))
+
+
+def cmd_vessel(args):
+    """Manage Autopilot ('Easy Mode') Vessel seats: init | status | doctor | search | backup (#208, #210)."""
+    func = getattr(args, "func", None)
+    if callable(func):
+        try:
+            rc = int(func(args))
+        except Exception as exc:
+            print(f"[ERROR] Vessel command failed: {exc}", file=sys.stderr)
+            sys.exit(1)
+        if rc != 0:
+            sys.exit(rc)
+        return
+    print("[ERROR] Specify a vessel subcommand: init | status | doctor | search | backup", file=sys.stderr)
+    sys.exit(2)
+
+
+def cmd_seat_backup(args):
+    """Create, verify, or restore SQLite-safe & rclone-crypt encrypted Vessel seat backups (#210)."""
+    try:
+        from vessel_backup import execute_seat_backup_args
+    except ImportError as exc:
+        print(f"[ERROR] vessel_backup module unavailable: {exc}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        rc = int(execute_seat_backup_args(args, default_seat=BASE_DIR))
+    except Exception as exc:
+        print(f"[ERROR] Seat backup failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if rc != 0:
+        sys.exit(rc)
+
+
 def cmd_projects(args):
     """GitHub Projects (kanban) GitOps — thin wrapper over aim_projects.py / gh project."""
     from aim_projects import main as projects_main
@@ -1145,6 +1202,16 @@ def cmd_init(args):
         init_args.append("--headless")
     if getattr(args, "persona", None):
         init_args.extend(["--persona", args.persona])
+    if getattr(args, "mode", None):
+        init_args.extend(["--mode", args.mode])
+    if getattr(args, "template", None):
+        init_args.extend(["--template", args.template])
+    if getattr(args, "name", None):
+        init_args.extend(["--name", args.name])
+    if getattr(args, "operator_name", None) is not None:
+        init_args.extend(["--operator-name", args.operator_name])
+    if getattr(args, "operator_email", None) is not None:
+        init_args.extend(["--operator-email", args.operator_email])
     if getattr(args, "clean", False):
         init_args.append("--clean")
     try:
@@ -1643,9 +1710,11 @@ def cmd_update(args):
                 "install-clean.sh",
                 "install-agent.sh",
                 "install-core.sh",
+                "install-vessel.sh",
                 "install.ps1",
                 "install-agent.ps1",
                 "install-core.ps1",
+                "install-vessel.ps1",
             ):
                 src_file = os.path.join(source_os_dir, fname)
                 if os.path.isfile(src_file):
@@ -1674,6 +1743,14 @@ def cmd_update(args):
 
             _restore_posix_executable_bits(OS_DIR)
             ensure_consumer_gitignore(BASE_DIR)
+
+            if _is_active_vessel_workspace(BASE_DIR):
+                try:
+                    from aim_vessel import prune_developer_docs_for_vessel_seat
+
+                    prune_developer_docs_for_vessel_seat(OS_DIR)
+                except Exception as exc:
+                    log_swallowed("aim_cli.cmd_update.prune_vessel_docs", exc)
 
             # Prune retired legacy artifacts on consumer upgrade
             for stale_rel in (
@@ -1835,6 +1912,21 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--light", action="store_true", help="Install Lightweight AOS Mode (continuity only)")
     init_parser.add_argument("--headless", action="store_true", help="Run non-interactively without prompts")
     init_parser.add_argument("--persona", type=str, help="Persona blueprint name for co-agent deployment")
+    init_parser.add_argument(
+        "--mode",
+        choices=("developer", "vessel"),
+        default=None,
+        help="Workspace operating mode: developer (GitOps worktrees) or vessel (Autopilot / Easy Mode seat) (#210)",
+    )
+    init_parser.add_argument(
+        "--template",
+        choices=("personal", "concierge", "analyst"),
+        default=None,
+        help="Vessel seat template when --mode vessel is used (default: personal)",
+    )
+    init_parser.add_argument("--name", type=str, default=None, help="Friendly Vessel assistant name (--mode vessel)")
+    init_parser.add_argument("--operator-name", type=str, default=None, help="Operator display name (--mode vessel)")
+    init_parser.add_argument("--operator-email", type=str, default=None, help="Operator email (--mode vessel)")
     init_parser.add_argument("--clean", action="store_true", help="Reset docs and seed default LanceDB brain")
 
     subparsers.add_parser("status", help="Show latest session continuity pulse")
@@ -1886,6 +1978,30 @@ def build_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--dir", type=str, default=None, help="Target empty directory (implies --keep)")
     demo_parser.add_argument("--query", type=str, default=None, help="Custom recall query to execute")
     demo_parser.add_argument("--json", action="store_true", help="Emit structured JSON summary")
+
+    vessel_parser = subparsers.add_parser(
+        "vessel",
+        help="Manage Autopilot ('Easy Mode') Vessel seats: init | status | doctor | search | backup (#208, #210)",
+    )
+    vessel_sub = vessel_parser.add_subparsers(dest="vessel_command")
+    try:
+        from aim_vessel import configure_vessel_subparsers
+
+        configure_vessel_subparsers(vessel_sub, default_seat=BASE_DIR)
+    except ImportError as exc:
+        log_swallowed("aim_cli.build_parser.aim_vessel", exc)
+
+    seat_backup_parser = subparsers.add_parser(
+        "seat-backup",
+        help="Create, verify, or restore SQLite-safe & rclone-crypt encrypted Vessel seat backups (#210)",
+    )
+    seat_backup_sub = seat_backup_parser.add_subparsers(dest="backup_command")
+    try:
+        from vessel_backup import configure_seat_backup_subparsers
+
+        configure_seat_backup_subparsers(seat_backup_sub)
+    except ImportError as exc:
+        log_swallowed("aim_cli.build_parser.vessel_backup", exc)
 
     engine_parser = subparsers.add_parser(
         "engine", help="Manage the one shared versioned MCP engine (~/.aim/engine)"
@@ -2237,6 +2353,8 @@ COMMAND_HANDLERS = {
     "engine": cmd_engine,
     "health": cmd_health,
     "demo": cmd_demo,
+    "vessel": cmd_vessel,
+    "seat-backup": cmd_seat_backup,
     "bug": cmd_bug,
     "bug-operator": cmd_bug_operator,
     "projects": cmd_projects,
@@ -2276,6 +2394,13 @@ def main():
     handler = COMMAND_HANDLERS.get(args.command)
     if handler is None:
         parser.print_help()
+        sys.exit(2)
+    if args.command in VESSEL_BLOCKED_GITOPS_COMMANDS and _is_active_vessel_workspace(BASE_DIR):
+        print(
+            f"[VESSEL MODE] Developer GitOps command '{args.command}' is disabled in Vessel ('Easy Mode') seats.\n"
+            "Use './aim vessel status|doctor|search|backup' or './aim seat-backup'.",
+            file=sys.stderr,
+        )
         sys.exit(2)
     handler(args)
 

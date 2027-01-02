@@ -1,6 +1,6 @@
 # J.O.S.H.U.A. Operating System Protocols (`joshua_os/joshua_os_docs/`)
 
-This directory contains the canonical operational manuals defining the J.O.S.H.U.A. (`v1.10.0`) architecture and behavioral guardrails.
+This directory contains the canonical operational manuals defining the J.O.S.H.U.A. (`v1.11.0`) architecture and behavioral guardrails.
 
 ## 🛑 MANDATORY RE-INDEXING RULE
 These files serve as the foundational handbook ingested into `joshua_os/memory_lance` (and pre-baked into `joshua_os/assets/default_lance` for fresh consumer installations).
@@ -28,7 +28,7 @@ Whenever you modify, add, or delete a file in `joshua_os/joshua_os_docs/` or `AG
 * **`GAMEPLAN_SOP.md`**: Mandatory `0–9` numbered template and Auto-Wiki Delta Check for `HANDOFF.md`.
 * **`GITOPS_DEPLOYMENT.md`**: Worktree isolation rules, clean-worktree `promote` gate, local-only vs GitHub-backed mode, and the Direct-to-`main` Agent Memory Exemption.
 * **`HANDOFF_PROTOCOL.md`**: Session closeout workflow (`*-blackbox` + `/aim-handoff` + cross-platform LanceDB retrieval).
-* **`HEADLESS_BOOTSTRAP_PROTOCOL.md`**: Non-interactive provisioning via `bootstrap_install.py` (`clean`, `agent`, `core` modes) across Linux, macOS, WSL, and Windows.
+* **`HEADLESS_BOOTSTRAP_PROTOCOL.md`**: Non-interactive provisioning via `bootstrap_install.py` (`clean`, `agent`, `core`, `vessel` modes) across Linux, macOS, WSL, and Windows.
 * **`HYBRID_SEARCH.md`**: Tantivy BM25 query engineering, 768-dim vector search, `EntityIntersectionReranker` RRF, N-1/N+1 context expansion, and `mcp_lancedb.py`.
 * **`LANCEDB_INGESTION_PROTOCOL.md`**: Length-Constrained Accumulator chunking, SHA-256 cached incremental vector preservation, cross-platform write locking, and safe version compaction.
 * **`PERSISTENT_WIKI.md`**: Synchronous active-agent maintenance of `memory-wiki/` via `/aim-memory-wiki` and the Direct-to-`main` GitOps Exemption.

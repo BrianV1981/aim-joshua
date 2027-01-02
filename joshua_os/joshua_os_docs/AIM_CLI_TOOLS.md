@@ -51,8 +51,12 @@ This document maps the core CLI commands available via `./aim` (Linux/macOS/WSL)
 ## 5. Shared Engine, Workspace & Automation
 * **`aim engine status | sync | install | update | rollback | serve [--engine-root <dir>] [--force] [--skip-deps] [--port 8765]`**
   * *Usage:* Manages the single shared MCP engine at `~/.aim/engine` (override `AIM_ENGINE_ROOT`). `sync` stages code into a temp dir and swaps it with `os.replace`, archives the prior engine at `~/.aim/engine.prev`, and verifies `lancedb`/`tantivy`/`fastmcp` imports; `rollback` restores the `engine.prev` snapshot; `serve` launches an optional loopback-only (`127.0.0.1`) Streamable-HTTP shared MCP daemon (`stdio` remains default) (#141, #150, #188). Register the engine path, never a project-local `mcp_lancedb.py`.
-* **`aim init [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**
-  * *Usage:* Initializes/configures a workspace (`AGENTS.md` template, Antigravity hooks, consumer `.gitignore`; `--clean` seeds `default_lance`, `--reinstall` backs up `CONFIG.json.bak`, and `--uninstall` delegates safely to `aim uninstall`, #199).
+* **`aim init [--mode developer|vessel] [--template personal|concierge|analyst] [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**
+  * *Usage:* Initializes/configures a workspace (`AGENTS.md` template, Antigravity hooks, consumer `.gitignore`; `--mode vessel` provisions an Autopilot seat with developer GitOps commands disabled and developer manuals pruned, `--clean` seeds `default_lance`, `--reinstall` backs up `CONFIG.json.bak`, and `--uninstall` delegates safely to `aim uninstall`, #199, #210).
+* **`aim vessel {init|status|doctor|search|backup}`** (and PyPI console script **`aim-vessel`**, #208, #209, #210)
+  * *Usage:* Scaffolds and inspects Autopilot ("Easy Mode") Vessel seats (`conversations.db` Option-1A Baton-Relay `300k/500k` rollover + FTS5 recall, `profile.md`, `memory-wiki/`, Two-Tier `ToolRegistry` + `inbound_email` firewall).
+* **`aim seat-backup {run|verify|restore} [--seat <dir>] [--remote <rclone-crypt:path>] [--keep-last 14] [--include-secrets] [--dry-run]`**
+  * *Usage:* Creates SQLite online-backup `.tar.gz` snapshots of a Vessel seat, verifies tar-slip/link-safe archives, restores seats with hardened permissions, and uploads fail-closed to client-side encrypted `rclone crypt` cloud remotes (#210).
 * **`aim status` / `aim core-memory` / `aim config` (`tui`)**
   * *Usage:* Print the current operational pulse (`CURRENT_PULSE.md`), open `joshua_os/continuity/CORE_MEMORY.md` in `$EDITOR`, or launch the interactive TUI cockpit.
 * **`aim audit [--n N]` / `aim recall "<query>"`**

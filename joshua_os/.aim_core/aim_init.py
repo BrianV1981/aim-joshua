@@ -106,6 +106,28 @@ def _resolve_persona_blueprint(persona_name: str) -> str | None:
 def provision_agents_md(base_dir: str, persona_name: str | None = None) -> str:
     """Ensures base_dir/AGENTS.md contains a full J.O.S.H.U.A. or Co-Agent blueprint and never a truncated stub."""
     agents_md_path = os.path.join(base_dir, "AGENTS.md")
+    try:
+        from aim_vessel import VesselConfig, is_vessel_workspace, scaffold_seat
+
+        if is_vessel_workspace(base_dir):
+            if os.path.isfile(agents_md_path):
+                with open(agents_md_path, "r", encoding="utf-8") as f:
+                    vessel_existing = f.read()
+                if len(vessel_existing.splitlines()) >= 5:
+                    return "preserved_vessel"
+            vcfg = VesselConfig.load(os.path.join(base_dir, "config", "vessel.json"))
+            scaffold_seat(
+                base_dir,
+                vessel_name=vcfg.vessel_name,
+                template=vcfg.template,
+                operator_name=vcfg.operator_name,
+                operator_email=vcfg.operator_email,
+                local_git_ledger=False,
+            )
+            return "restored_vessel"
+    except ImportError:
+        pass
+
     default_tpl = _load_default_agents_template()
 
     if persona_name:
@@ -335,6 +357,17 @@ def _seed_default_lance_and_wiki(base_dir: str, os_dir: str) -> None:
         shutil.copytree(default_lance, active_lance)
 
 
+def _flag_value(args: list[str], flag: str, default: str | None = None) -> str | None:
+    if flag in args:
+        idx = args.index(flag)
+        if idx + 1 < len(args) and not str(args[idx + 1]).startswith("--"):
+            return str(args[idx + 1])
+    for tok in args:
+        if str(tok).startswith(f"{flag}="):
+            return str(tok).split("=", 1)[1]
+    return default
+
+
 def init_workspace(args=None):
     if args is None:
         args = []
@@ -357,11 +390,18 @@ def init_workspace(args=None):
     is_interactive = "--headless" not in args
     is_reinstall = "--reinstall" in args
     is_clean = "--clean" in args
-    persona_name = None
-    if "--persona" in args:
-        idx = args.index("--persona")
-        if idx + 1 < len(args):
-            persona_name = args[idx + 1]
+    persona_name = _flag_value(args, "--persona")
+    explicit_mode = _flag_value(args, "--mode")
+    try:
+        from aim_vessel import is_vessel_workspace as _check_vessel_ws
+
+        already_vessel = _check_vessel_ws(BASE_DIR)
+    except ImportError:
+        already_vessel = False
+    effective_mode = (explicit_mode or ("vessel" if already_vessel else "developer")).strip().lower()
+    if effective_mode not in ("developer", "vessel"):
+        print(f"[ERROR] Unsupported --mode '{effective_mode}'. Choose 'developer' or 'vessel'.", file=sys.stderr)
+        sys.exit(2)
 
     print("""
 --- A.I.M. SOVEREIGN INSTALLER ---""")
@@ -383,7 +423,7 @@ def init_workspace(args=None):
 
         engine_ver = importlib.metadata.version("aim-joshua").strip().lstrip("v") or "0.0.0"
     except Exception:
-        engine_ver = "1.9.0"
+        engine_ver = "1.11.0"
     for ver_cand in (os.path.join(OS_DIR, "VERSION"), os.path.join(BASE_DIR, "VERSION")):
         if os.path.isfile(ver_cand):
             try:
@@ -394,6 +434,89 @@ def init_workspace(args=None):
                         break
             except OSError:
                 pass
+
+    if effective_mode == "vessel":
+        import aim_vessel
+        from blackbox_vault import harden_sensitive_path
+
+        existing_vcfg = aim_vessel.VesselConfig.load(os.path.join(BASE_DIR, "config", "vessel.json"))
+        resolved_template = _flag_value(args, "--template") or existing_vcfg.template or "personal"
+        resolved_name = _flag_value(args, "--name") or existing_vcfg.vessel_name or "J.O.S.H.U.A. Vessel"
+        resolved_op_name = _flag_value(args, "--operator-name")
+        if resolved_op_name is None:
+            resolved_op_name = existing_vcfg.operator_name
+        resolved_op_email = _flag_value(args, "--operator-email")
+        if resolved_op_email is None:
+            resolved_op_email = existing_vcfg.operator_email
+
+        aim_vessel.prune_developer_docs_for_vessel_seat(OS_DIR)
+        seat_info = aim_vessel.scaffold_seat(
+            BASE_DIR,
+            vessel_name=resolved_name,
+            template=resolved_template,
+            operator_name=resolved_op_name,
+            operator_email=resolved_op_email,
+            local_git_ledger=not os.path.exists(os.path.join(BASE_DIR, ".git")),
+        )
+        cfg_file = os.path.join(OS_DIR, ".aim_core", "CONFIG.json")
+        if is_reinstall and os.path.isfile(cfg_file):
+            shutil.copy2(cfg_file, cfg_file + ".bak")
+        vessel_cfg_payload = {
+            "mode": "vessel",
+            "agent_identity": {
+                "name": resolved_name,
+                "role": f"J.O.S.H.U.A. Vessel Seat ({resolved_template})",
+                "version": engine_ver,
+            },
+            "paths": {
+                "project_root": BASE_DIR,
+                "os_root": OS_DIR,
+                "aim_root": OS_DIR,
+                "core_dir": os.path.join(OS_DIR, "core"),
+                "docs_dir": os.path.join(BASE_DIR, "docs"),
+                "hooks_dir": os.path.join(OS_DIR, "hooks"),
+                "archive_dir": os.path.join(OS_DIR, "archive"),
+                "archive_raw_dir": os.path.join(OS_DIR, "archive", "raw"),
+                "memory_dir": os.path.join(OS_DIR, "memory_lance"),
+                "continuity_dir": os.path.join(OS_DIR, "continuity"),
+                "src_dir": os.path.join(OS_DIR, ".aim_core"),
+                "wiki_dir": os.path.join(BASE_DIR, "memory-wiki"),
+            },
+            "settings": {
+                "mode": "vessel",
+                "vessel_template": resolved_template,
+                "obsidian_vault_path": os.path.join(BASE_DIR, "memory-wiki"),
+                "allowed_root": BASE_DIR,
+            },
+        }
+        os.makedirs(os.path.dirname(cfg_file), exist_ok=True)
+        with open(cfg_file, "w", encoding="utf-8") as vf:
+            json.dump(vessel_cfg_payload, vf, indent=2)
+            vf.write("\n")
+        harden_sensitive_path(cfg_file, is_dir=False)
+
+        if is_clean:
+            default_lance = os.path.join(OS_DIR, "assets", "default_lance")
+            active_lance = os.path.join(OS_DIR, "memory_lance")
+            if os.path.isdir(default_lance):
+                if os.path.isdir(active_lance):
+                    shutil.rmtree(active_lance)
+                shutil.copytree(default_lance, active_lance)
+
+        if AIM_CORE_DIR not in sys.path:
+            sys.path.insert(0, AIM_CORE_DIR)
+        try:
+            from aim_cli import ensure_consumer_gitignore
+
+            ensure_consumer_gitignore(BASE_DIR)
+        except Exception:
+            pass
+
+        print(
+            f"[SUCCESS] J.O.S.H.U.A. Vessel Mode ('{resolved_template}', GEN #{seat_info['active_generation']}) "
+            f"Provisioning Complete at {BASE_DIR}."
+        )
+        return
 
     files = {
         "README.md": f"# {os.path.basename(BASE_DIR)}\n",

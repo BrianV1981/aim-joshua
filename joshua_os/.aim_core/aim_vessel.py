@@ -72,7 +72,7 @@ def get_vessel_version() -> str:
     try:
         return importlib.metadata.version("aim-joshua")
     except Exception:
-        return "1.10.0"
+        return "1.11.0"
 
 
 __version__ = get_vessel_version()
@@ -1195,6 +1195,35 @@ class ToolRegistry:
 # ---------------------------------------------------------------------------
 
 
+DEVELOPER_ONLY_MANUALS = (
+    "GITOPS_DEPLOYMENT.md",
+    "PROJECTS_KANBAN.md",
+    "FLEET_ORCHESTRATION.md",
+    "GAMEPLAN_SOP.md",
+)
+
+
+def prune_developer_docs_for_vessel_seat(os_dir: Path | str) -> List[str]:
+    """Remove developer-only GitOps manuals from a Vessel seat's `joshua_os_docs/` and write `VESSEL_OS.md` (#210)."""
+    docs_dir = Path(os_dir) / "joshua_os_docs"
+    removed: List[str] = []
+    if docs_dir.is_dir():
+        for fname in DEVELOPER_ONLY_MANUALS:
+            target = docs_dir / fname
+            if target.is_file():
+                try:
+                    target.unlink()
+                    removed.append(fname)
+                except OSError:
+                    pass
+        try:
+            vessel_os_text = _load_vessel_template("personal", "VESSEL_OS.md")
+            _atomic_write_text(docs_dir / "VESSEL_OS.md", vessel_os_text, harden=False)
+        except Exception:
+            pass
+    return removed
+
+
 def _load_vessel_template(template: str, kind: str) -> str:
     """Load bundled `templates/vessel_<template>_<kind>.md` or `templates/VESSEL_OS.md`."""
     tpl_dir = Path(_HERE) / "templates"
@@ -1309,8 +1338,8 @@ def scaffold_seat(
         _atomic_write_text(
             gitignore,
             ".env\n*.tmp\n*.secret\n__pycache__/\njoshua_os/\naim\naim.ps1\naim.cmd\n"
-            "memory_lance/\ndata/sbox_home/\ndata/backups/\nconversations.db-wal\nconversations.db-shm\n"
-            ".pending_baton_handoff.json\n",
+            "memory_lance/\ndata/sbox_home/\ndata/backups/\nconversations.db\nconversations.db-wal\n"
+            "conversations.db-shm\n.pending_baton_handoff.json\n",
             preserve_group_acl=preserve_group_acl,
             harden=False,
         )
@@ -1358,7 +1387,8 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
-    seat = Path(args.path).resolve()
+    raw_path = getattr(args, "path", None) or getattr(args, "default_seat", None) or "."
+    seat = Path(raw_path).resolve()
     cfg = VesselConfig.load(seat / "config" / "vessel.json")
     baton = BatonRelayStore(
         seat / "conversations.db",
@@ -1397,7 +1427,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    seat = Path(args.path).resolve()
+    raw_path = getattr(args, "path", None) or getattr(args, "default_seat", None) or "."
+    seat = Path(raw_path).resolve()
     required = [
         "AGENTS.md",
         "VESSEL.md",
@@ -1431,7 +1462,14 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
-    seat = Path(args.path).resolve()
+    opt_query = getattr(args, "optional_query", None)
+    if opt_query is not None:
+        seat = Path(args.target_or_query).resolve()
+        query_text = opt_query
+    else:
+        seat = Path(getattr(args, "default_seat", None) or ".").resolve()
+        query_text = args.target_or_query
+
     cfg = VesselConfig.load(seat / "config" / "vessel.json")
     mem = VesselMemory(seat, preserve_group_acl=cfg.preserve_group_acl)
     baton = BatonRelayStore(
@@ -1443,14 +1481,14 @@ def _cmd_search(args: argparse.Namespace) -> int:
         preserve_group_acl=cfg.preserve_group_acl,
     )
     payload = {
-        "query": args.query,
-        "wiki_hits": mem.search_memory_wiki(args.query, limit=args.limit, use_lancedb=bool(args.lancedb)),
-        "conversation_hits": baton.search_conversation_history(args.query, limit=args.limit),
+        "query": query_text,
+        "wiki_hits": mem.search_memory_wiki(query_text, limit=args.limit, use_lancedb=bool(args.lancedb)),
+        "conversation_hits": baton.search_conversation_history(query_text, limit=args.limit),
     }
     if args.as_json:
         print(json.dumps(payload, indent=2))
     else:
-        print(f"Search: {args.query!r}")
+        print(f"Search: {query_text!r}")
         print(f"  Wiki hits: {len(payload['wiki_hits'])}")
         for h in payload["wiki_hits"]:
             print(f"    - {h['path']} (score={h['score']})")
@@ -1460,14 +1498,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="aim-vessel",
-        description="J.O.S.H.U.A. Vessel Mode — Autopilot Agent Seat Scaffolder & Runtime CLI.",
-    )
-    parser.add_argument("--version", action="version", version=f"aim-vessel {get_vessel_version()}")
-    sub = parser.add_subparsers(dest="vessel_command", required=True)
-
+def configure_vessel_subparsers(sub: Any, *, default_seat: Optional[str] = None) -> None:
     p_init = sub.add_parser("init", help="Scaffold a new J.O.S.H.U.A. Vessel seat workspace.")
     p_init.add_argument("path", help="Target directory for the new seat.")
     p_init.add_argument("--name", default="J.O.S.H.U.A. Vessel", help="Friendly assistant persona name.")
@@ -1476,26 +1507,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--operator-email", default="")
     p_init.add_argument("--no-git", action="store_true", help="Skip initializing a local-only git ledger.")
     p_init.add_argument("--json", action="store_true", dest="as_json")
-    p_init.set_defaults(func=_cmd_init)
+    p_init.set_defaults(func=_cmd_init, default_seat=default_seat)
 
     p_status = sub.add_parser("status", help="Inspect Baton-Relay generation, token budget, and memory health.")
-    p_status.add_argument("path", nargs="?", default=".")
+    p_status.add_argument("path", nargs="?", default=None)
     p_status.add_argument("--json", action="store_true", dest="as_json")
-    p_status.set_defaults(func=_cmd_status)
+    p_status.set_defaults(func=_cmd_status, default_seat=default_seat)
 
     p_doc = sub.add_parser("doctor", help="Validate Vessel seat files and optional sandbox/RAG dependencies.")
-    p_doc.add_argument("path", nargs="?", default=".")
+    p_doc.add_argument("path", nargs="?", default=None)
     p_doc.add_argument("--json", action="store_true", dest="as_json")
-    p_doc.set_defaults(func=_cmd_doctor)
+    p_doc.set_defaults(func=_cmd_doctor, default_seat=default_seat)
 
     p_search = sub.add_parser("search", help="Search memory-wiki/ and conversations.db FTS5 across all generations.")
-    p_search.add_argument("path")
-    p_search.add_argument("query")
+    p_search.add_argument("target_or_query", help="Seat path (with 2 args) or search query (with 1 arg)")
+    p_search.add_argument("optional_query", nargs="?", default=None, help="Search query when seat path is given")
     p_search.add_argument("--limit", type=int, default=6)
     p_search.add_argument("--lancedb", action="store_true", help="Lazily enrich wiki hits with local LanceDB index if present.")
     p_search.add_argument("--json", action="store_true", dest="as_json")
-    p_search.set_defaults(func=_cmd_search)
+    p_search.set_defaults(func=_cmd_search, default_seat=default_seat)
 
+    p_bak = sub.add_parser("backup", help="Create, verify, or restore encrypted SQLite-safe Vessel seat backups (#210).")
+    bak_sub = p_bak.add_subparsers(dest="backup_command", required=True)
+    from vessel_backup import configure_seat_backup_subparsers, execute_seat_backup_args
+
+    configure_seat_backup_subparsers(bak_sub)
+    p_bak.set_defaults(
+        func=lambda a: execute_seat_backup_args(a, default_seat=getattr(a, "default_seat", None)),
+        default_seat=default_seat,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="aim-vessel",
+        description="J.O.S.H.U.A. Vessel Mode — Autopilot Agent Seat Scaffolder & Runtime CLI.",
+    )
+    parser.add_argument("--version", action="version", version=f"aim-vessel {get_vessel_version()}")
+    sub = parser.add_subparsers(dest="vessel_command", required=True)
+    configure_vessel_subparsers(sub)
     return parser
 
 

@@ -1,7 +1,7 @@
 # J.O.S.H.U.A.
 **Joint Operational Systems for Heuristic User Automation**
 
-J.O.S.H.U.A. is an open-source, CLI-agnostic Operating System designed to serve as the foundational brain, memory, and infrastructure for autonomous AI coding agents. External LanceDB (RAG) memory, GitOps guardrails, encrypted Blackbox session continuity, and Parquet "Datajack" knowledge cartridges. v1.10.0 — Production-tested, trenches-first.
+J.O.S.H.U.A. is an open-source, CLI-agnostic Operating System designed to serve as the foundational brain, memory, and infrastructure for autonomous AI coding agents and Autopilot ("Easy Mode") assistant seats. External LanceDB (RAG) memory, GitOps guardrails, Option-1A SQLite Baton-Relay seats (`--mode vessel`), encrypted Blackbox session continuity, and Parquet "Datajack" knowledge cartridges. v1.11.0 — Production-tested, trenches-first.
 
 ## 📦 Install from PyPI (MCP server + CLI)
 
@@ -14,7 +14,7 @@ pip install aim-joshua
 uvx --from aim-joshua aim-joshua-mcp
 ```
 
-Console scripts: `aim` and `aim-joshua-mcp`. A pip-installed `aim` operates on a project that already contains `joshua_os/.aim_core`; for the full OS (installer, worktrees, shared engine), use the Quickstart installers below.
+Console scripts: `aim`, `aim-vessel`, and `aim-joshua-mcp`. A pip-installed `aim` operates on a project that already contains `joshua_os/.aim_core` (while `aim-vessel` scaffolds lightweight Autopilot seats directly); for the full OS (installer, worktrees, shared engine), use the Quickstart installers below.
 
 ## ⚡ 60-Second Turnkey Proof (`./aim demo`)
 
@@ -44,6 +44,7 @@ J.O.S.H.U.A. runs natively on **Linux**, **WSL (Ubuntu)**, **macOS**, and **Wind
 | **Option A (Default)** | `joshua_os/install.sh` | `joshua_os/install.ps1` | New or existing software projects | Full 10-section J.O.S.H.U.A. `AGENTS.md` (`cp -n`, never overwrites existing) | Stripped (clean project root) |
 | **Option B (Co-Agent)** | `joshua_os/install-agent.sh [persona]` | `joshua_os/install-agent.ps1 [persona]` | Specialist peer nodes under `~/aim-agents/<name>` | Specialist blueprint from `aim-coagents` if `[persona]` is passed; otherwise full 10-section `AGENTS.md` | Stripped (isolated node) |
 | **Option C (Contributor)** | `joshua_os/install-core.sh` | `joshua_os/install-core.ps1` | Developing the J.O.S.H.U.A. OS engine itself | Upstream `aim-joshua/AGENTS.md` | Preserved (`tests/`, `memory-wiki/`, `.git`) |
+| **Option D (Vessel / Easy Mode)** | `joshua_os/install-vessel.sh [template]` | `joshua_os/install-vessel.ps1 [template]` | End-user Autopilot / Concierge / Analyst seats (`personal`, `concierge`, `analyst`) | Autopilot `AGENTS.md` + `VESSEL.md` (zero GitOps worktrees, automatic `conversations.db` Baton-Relay) | Local-only Git ledger (`pre-push` blocked) |
 
 ### Option A: Clean Project Installation (Default — New or Existing Projects)
 Installs the `joshua_os/` engine, local `./aim` / `aim.ps1` / `aim.cmd` launchers, project-specific `memory_lance/` database, multi-harness `search_lancedb` MCP server (auto-registered for Antigravity, Grok, Codex, OpenCode, and existing Cursor/Claude configs against the shared engine at `~/.aim/engine`), and default `AGENTS.md` / `TOOLS.md` blueprints into your project directory without `aim-joshua` contributor history.
@@ -104,6 +105,24 @@ curl -fsSL https://raw.githubusercontent.com/BrianV1981/aim-joshua/main/joshua_o
 # Windows 10/11 (PowerShell)
 mkdir aim-joshua-dev; cd aim-joshua-dev
 irm https://raw.githubusercontent.com/BrianV1981/aim-joshua/main/joshua_os/install-core.ps1 | iex
+```
+
+### Option D: Autopilot Vessel Mode ("Easy Mode" Assistant Seats)
+Scaffolds a zero-GitOps Autopilot assistant seat (`personal`, `concierge`, or `analyst`) featuring an Option-1A SQLite WAL `conversations.db` Baton-Relay (`300k` warn / `500k` hard-cliff generation rollover + FTS5 recall), `profile.md`, `memory-wiki/`, Two-Tier `ToolRegistry` + `inbound_email` firewall, local-only Git ledger, and encrypted `rclone crypt` backups (`./aim seat-backup`). Developer GitOps commands (`fix`, `promote`, `push`, `projects`) are disabled automatically inside Vessel seats.
+
+```bash
+# Linux / macOS / WSL (templates: personal | concierge | analyst)
+mkdir -p ~/aim-seats/my-assistant && cd ~/aim-seats/my-assistant
+curl -fsSL https://raw.githubusercontent.com/BrianV1981/aim-joshua/main/joshua_os/install-vessel.sh | bash -s personal
+./aim vessel status
+./aim seat-backup run
+```
+
+```powershell
+# Windows 10/11 (PowerShell)
+mkdir C:\aim-seats\my-assistant; cd C:\aim-seats\my-assistant
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/BrianV1981/aim-joshua/main/joshua_os/install-vessel.ps1))) personal
+.\aim.ps1 vessel status
 ```
 
 ### Customizing J.O.S.H.U.A. for Your New Project

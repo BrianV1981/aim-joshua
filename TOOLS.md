@@ -3,7 +3,7 @@
 This document serves as the external registry for the CLI tools available to the Operator and autonomous agents via `./aim` (Linux/macOS/WSL) or `.\aim.ps1` / `aim.cmd` (Windows 10/11).
 
 ## 1. GitOps & Lifecycle Tools
-* **`aim init [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**: Provisions or repairs `AGENTS.md`, `.gemini/`, Antigravity router hooks, and consumer `.gitignore` (or delegates `--uninstall` safely to `aim uninstall`).
+* **`aim init [--mode developer|vessel] [--template personal|concierge|analyst] [--headless] [--persona <name>] [--light] [--clean] [--reinstall] [--uninstall]`**: Provisions or repairs `AGENTS.md`, `.gemini/`, Antigravity router hooks, and consumer `.gitignore` (or scaffolds an Autopilot `--mode vessel` seat with developer GitOps commands disabled, or delegates `--uninstall` safely to `aim uninstall`).
 * **`aim bug <title> --context ... --failure ... --intent ...`**: Opens a structured GitHub issue via `gh issue create` (or use **`aim bug-operator <title>`** for interactive prompts).
 * **`aim fix <id>`**: Validates `<id>` and spawns an isolated Git worktree (`workspace/issue-<id>`) on branch `fix/issue-<id>`.
 * **`aim push "<message>" [--include-untracked]`**: Bumps `VERSION`, `joshua_os/VERSION`, `pyproject.toml`, `joshua_os_docs/` stamps, and `CHANGELOG.md` on semantic prefixes (`fix(scope):`, `feat(scope):`, `feat!:`, `BREAKING CHANGE:`), commits tracked changes, and pushes the current branch to `origin`.
@@ -48,3 +48,7 @@ Commands:
 * **`aim sessions`** / **`aim search-sessions "<query>"`**: Browse or FTS5-search archived project sessions in `joshua_os/archive/history.db`.
 * **`aim audit [-n 5]`** / **`aim recall "<query>"`** / **`aim delegate "<instruction>" --files ...`**: Auto-sync sealed vault sessions and run LLM-assisted synthesis or parallel multi-file analysis via `reasoning_utils.py`.
 * **`aim clean [days] [--immediate]`** / **`aim purge [--yes]`** / **`aim uninstall [--yes] [--purge-memory]`**: Rolling archive maintenance & LanceDB compaction, `joshua_os/` memory reset, or host-safe J.O.S.H.U.A. uninstallation.
+
+## 4. Autopilot Vessel Mode ("Easy Mode") & Encrypted Seat Backups
+* **`aim vessel {init|status|doctor|search|backup}`** (and PyPI console script **`aim-vessel`**): Scaffolds and operates Autopilot (`--mode vessel`) seats backed by Option-1A 5-table `conversations.db` SQLite WAL Baton-Relay (`300k` warn / `500k` cliff + FTS5 generation search), `profile.md`, `memory-wiki/`, Two-Tier `ToolRegistry` + `inbound_email` firewall, and service-group-safe `o-rwx` ACLs (#208, #209, #210). Inside a `--mode vessel` workspace, developer GitOps commands (`fix`, `promote`, `push`, `projects`, `prune-remote`, `merge-batch`, `bug`, `bug-operator`) fail closed with `[VESSEL MODE]`.
+* **`aim seat-backup {run|verify|restore} [--seat <dir>] [--remote <rclone-crypt:path>] [--keep-last 14] [--include-secrets] [--dry-run]`**: Creates SQLite online-backup (`sqlite3.Connection.backup()`) `.tar.gz` seat snapshots, verifies tar-slip/symlink-free archive integrity, restores hardened seats, and enforces client-side `rclone crypt` encryption on remote cloud uploads (`AIM_SEAT_BACKUP_REMOTES`) (#210).

@@ -7,6 +7,7 @@ from aim_vessel import (
     DEFAULT_HANDOFF_CLIFF_TOKENS,
     DEFAULT_HANDOFF_WARN_TOKENS,
     DEFAULT_MODEL_CONTEXT_WINDOW,
+    DEVELOPER_ONLY_MANUALS,
     HandoffState,
     TIER1_AUTONOMOUS,
     TIER2_APPROVAL,
@@ -20,7 +21,14 @@ from aim_vessel import (
     estimate_tokens,
     is_vessel_workspace,
     main,
+    prune_developer_docs_for_vessel_seat,
     scaffold_seat,
+)
+from vessel_backup import (
+    create_seat_snapshot,
+    prune_local_snapshots,
+    run_backup_pipeline,
+    verify_and_restore_snapshot,
 )
 
 __all__ = [
@@ -29,6 +37,7 @@ __all__ = [
     "DEFAULT_HANDOFF_CLIFF_TOKENS",
     "DEFAULT_HANDOFF_WARN_TOKENS",
     "DEFAULT_MODEL_CONTEXT_WINDOW",
+    "DEVELOPER_ONLY_MANUALS",
     "HandoffState",
     "TIER1_AUTONOMOUS",
     "TIER2_APPROVAL",
@@ -39,8 +48,13 @@ __all__ = [
     "VesselConfig",
     "VesselMemory",
     "__version__",
+    "create_seat_snapshot",
     "estimate_tokens",
     "is_vessel_workspace",
     "main",
+    "prune_developer_docs_for_vessel_seat",
+    "prune_local_snapshots",
+    "run_backup_pipeline",
     "scaffold_seat",
+    "verify_and_restore_snapshot",
 ]

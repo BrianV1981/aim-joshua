@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pure-Python cross-platform bootstrap installer for J.O.S.H.U.A.
-Supports Windows 10/11, macOS, Linux, and WSL across `clean`, `agent`, and `core` modes.
+Supports Windows 10/11, macOS, Linux, and WSL across `clean`, `agent`, `core`, and `vessel` modes.
 """
 from __future__ import annotations
 
@@ -304,13 +304,14 @@ def _git_init_main(target: Path) -> None:
         )
 
 
-def _create_initial_scaffold_commit(target: Path) -> None:
-    """Create an initial baseline scaffold commit on newborn 'main' so worktrees work immediately on Day 0."""
-    to_stage = [
-        rel
-        for rel in (".gitignore", "README.md", "AGENTS.md", "TOOLS.md", "memory-wiki")
-        if (target / rel).exists()
-    ]
+def _create_initial_scaffold_commit(target: Path, *, vessel_mode: bool = False) -> None:
+    """Create an initial baseline scaffold commit on newborn 'main' so Day-0 git operations work immediately."""
+    candidates = (
+        (".gitignore", "README.md", "AGENTS.md", "VESSEL.md", "HANDOFF.md", "profile.md", "config", "docs", "memory-wiki")
+        if vessel_mode
+        else (".gitignore", "README.md", "AGENTS.md", "TOOLS.md", "memory-wiki")
+    )
+    to_stage = [rel for rel in candidates if (target / rel).exists()]
     if not to_stage:
         return
     run_cmd(["git", "add", "--"] + to_stage, cwd=str(target), check=True, capture_output=True)
@@ -325,7 +326,12 @@ def _create_initial_scaffold_commit(target: Path) -> None:
         git_cmd += ["-c", "user.name=J.O.S.H.U.A. Bootstrap"]
     if email_chk.returncode != 0 or not email_chk.stdout.strip():
         git_cmd += ["-c", "user.email=joshua@localhost"]
-    git_cmd += ["commit", "-m", "chore: initialize J.O.S.H.U.A. workspace"]
+    commit_msg = (
+        "chore: initialize J.O.S.H.U.A. Vessel seat"
+        if vessel_mode
+        else "chore: initialize J.O.S.H.U.A. workspace"
+    )
+    git_cmd += ["commit", "-m", commit_msg]
     run_cmd(git_cmd, cwd=str(target), check=True, capture_output=True, text=True)
 
 
@@ -470,14 +476,18 @@ def install_project(
     mode: str = "clean",
     source_dir: str | None = None,
     persona_name: str | None = None,
+    vessel_template: str = "personal",
+    vessel_name: str = "J.O.S.H.U.A. Vessel",
+    operator_name: str = "",
+    operator_email: str = "",
     skip_deps: bool = False,
     home_dir: str | None = None,
     skip_shell_rc: bool = False,
     install_ref: str | None = None,
     allow_main: bool = False,
 ) -> Path:
-    """Install J.O.S.H.U.A. (`clean`, `agent`, or `core`) into `target_dir`."""
-    if mode not in ("clean", "agent", "core"):
+    """Install J.O.S.H.U.A. (`clean`, `agent`, `core`, or `vessel`) into `target_dir`."""
+    if mode not in ("clean", "agent", "core", "vessel"):
         raise ValueError(f"Unsupported install mode: {mode!r}")
 
     if is_unsafe_target_dir(target_dir, home_dir=home_dir):
@@ -546,7 +556,7 @@ def install_project(
                 "default_engrams",
                 "requirements-dev.txt",
             }
-            if mode == "agent":
+            if mode in ("agent", "vessel"):
                 excluded.update({"docs", "skills", "workspace"})
 
             if dst_os.exists():
@@ -569,32 +579,88 @@ def install_project(
             core_mod_dir = str(dst_os / ".aim_core")
             if core_mod_dir not in sys.path:
                 sys.path.insert(0, core_mod_dir)
-            import aim_init
 
-            if mode == "agent" and persona_name:
-                status = aim_init.provision_agents_md(str(target), persona_name=persona_name)
-                _provision_persona_tools_md(persona_name, target, home, src_root)
-                if status == "persona_blueprint":
-                    print(f"    [*] Installed Co-Agent persona blueprint: {persona_name}")
-                else:
-                    print(
-                        f"    [!] Persona '{persona_name}' not found in aim-coagents; "
-                        f"installed J.O.S.H.U.A. AGENTS.md ({status})."
-                    )
+            if mode == "vessel":
+                import json
+
+                import aim_vessel
+                from blackbox_vault import harden_sensitive_path
+
+                had_git = (target / ".git").exists()
+                aim_vessel.prune_developer_docs_for_vessel_seat(dst_os)
+                seat_info = aim_vessel.scaffold_seat(
+                    target,
+                    vessel_name=vessel_name,
+                    template=vessel_template,
+                    operator_name=operator_name,
+                    operator_email=operator_email,
+                    local_git_ledger=not had_git,
+                )
+                engine_ver = "1.11.0"
+                if (dst_os / "VERSION").is_file():
+                    engine_ver = (dst_os / "VERSION").read_text(encoding="utf-8").strip().lstrip("v") or engine_ver
+                cfg_payload = {
+                    "mode": "vessel",
+                    "agent_identity": {
+                        "name": vessel_name,
+                        "role": f"J.O.S.H.U.A. Vessel Seat ({vessel_template})",
+                        "version": engine_ver,
+                    },
+                    "paths": {
+                        "project_root": str(target),
+                        "os_root": str(dst_os),
+                        "aim_root": str(dst_os),
+                        "core_dir": str(dst_os / "core"),
+                        "docs_dir": str(target / "docs"),
+                        "hooks_dir": str(dst_os / "hooks"),
+                        "archive_dir": str(dst_os / "archive"),
+                        "archive_raw_dir": str(dst_os / "archive" / "raw"),
+                        "memory_dir": str(dst_os / "memory_lance"),
+                        "continuity_dir": str(dst_os / "continuity"),
+                        "src_dir": str(dst_os / ".aim_core"),
+                        "wiki_dir": str(target / "memory-wiki"),
+                    },
+                    "settings": {
+                        "mode": "vessel",
+                        "vessel_template": vessel_template,
+                        "obsidian_vault_path": str(target / "memory-wiki"),
+                        "allowed_root": str(target),
+                    },
+                }
+                cfg_path = dst_os / ".aim_core" / "CONFIG.json"
+                cfg_path.write_text(json.dumps(cfg_payload, indent=2) + "\n", encoding="utf-8")
+                harden_sensitive_path(cfg_path, is_dir=False)
+                _ensure_gitignore(target)
+                _seed_memory_wiki_and_lance(target, cli_name)
+                if not had_git and seat_info.get("git_local_only"):
+                    _create_initial_scaffold_commit(target, vessel_mode=True)
             else:
-                _copy_if_missing(src_root / "AGENTS.md", target / "AGENTS.md")
-                aim_init.provision_agents_md(str(target), persona_name=None)
+                import aim_init
 
-            _copy_if_missing(src_root / "TOOLS.md", target / "TOOLS.md")
+                if mode == "agent" and persona_name:
+                    status = aim_init.provision_agents_md(str(target), persona_name=persona_name)
+                    _provision_persona_tools_md(persona_name, target, home, src_root)
+                    if status == "persona_blueprint":
+                        print(f"    [*] Installed Co-Agent persona blueprint: {persona_name}")
+                    else:
+                        print(
+                            f"    [!] Persona '{persona_name}' not found in aim-coagents; "
+                            f"installed J.O.S.H.U.A. AGENTS.md ({status})."
+                        )
+                else:
+                    _copy_if_missing(src_root / "AGENTS.md", target / "AGENTS.md")
+                    aim_init.provision_agents_md(str(target), persona_name=None)
 
-            had_git = (target / ".git").exists()
-            if not had_git:
-                _git_init_main(target)
+                _copy_if_missing(src_root / "TOOLS.md", target / "TOOLS.md")
 
-            _ensure_gitignore(target)
-            _seed_memory_wiki_and_lance(target, cli_name)
-            if not had_git:
-                _create_initial_scaffold_commit(target)
+                had_git = (target / ".git").exists()
+                if not had_git:
+                    _git_init_main(target)
+
+                _ensure_gitignore(target)
+                _seed_memory_wiki_and_lance(target, cli_name)
+                if not had_git:
+                    _create_initial_scaffold_commit(target)
 
         if not skip_deps:
             build_engine_venv(str(dst_os))
@@ -678,10 +744,19 @@ def install_project(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="J.O.S.H.U.A. Cross-Platform Bootstrap Installer")
-    parser.add_argument("--mode", choices=["clean", "agent", "core"], default="clean")
+    parser.add_argument("--mode", choices=["clean", "agent", "core", "vessel"], default="clean")
     parser.add_argument("--target", default=os.getcwd(), help="Target project directory (default: cwd)")
     parser.add_argument("--source", default=None, help="Optional local aim-joshua source checkout")
     parser.add_argument("--persona", default=None, help="Optional Co-Agent persona name for --mode agent")
+    parser.add_argument(
+        "--template",
+        choices=["personal", "concierge", "analyst"],
+        default="personal",
+        help="Vessel seat template when --mode vessel is used (default: personal)",
+    )
+    parser.add_argument("--vessel-name", default="J.O.S.H.U.A. Vessel", help="Friendly Vessel persona name")
+    parser.add_argument("--operator-name", default="", help="Operator display name for Vessel profile.md")
+    parser.add_argument("--operator-email", default="", help="Operator email for Vessel profile.md")
     parser.add_argument("--skip-deps", action="store_true", help="Skip Python venv creation and pip install")
     parser.add_argument("--home", default=None, help="Override HOME directory (testing)")
     parser.add_argument("--skip-shell-rc", action="store_true", help="Skip shell RC / PowerShell profile alias registration")
@@ -700,6 +775,10 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             source_dir=source_override,
             persona_name=args.persona,
+            vessel_template=args.template,
+            vessel_name=args.vessel_name,
+            operator_name=args.operator_name,
+            operator_email=args.operator_email,
             skip_deps=skip_deps,
             home_dir=home_override,
             skip_shell_rc=skip_shell_rc,
