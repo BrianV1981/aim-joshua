@@ -20,6 +20,7 @@ seats share one hardened engine, one PyPI package, and one audit baseline:
 from __future__ import annotations
 
 import argparse
+import contextlib
 from dataclasses import asdict, dataclass, field
 import datetime as dt
 import importlib.metadata
@@ -36,7 +37,7 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence
 import uuid
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -272,7 +273,8 @@ class BatonRelayStore:
         self._init_schema()
         harden_sensitive_path(self.db_path, is_dir=False, preserve_group_acl=self.preserve_group_acl)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         for cand in (
             self.db_path,
             Path(f"{self.db_path}-wal"),
@@ -286,7 +288,11 @@ class BatonRelayStore:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")
         conn.execute("PRAGMA foreign_keys=ON")
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
