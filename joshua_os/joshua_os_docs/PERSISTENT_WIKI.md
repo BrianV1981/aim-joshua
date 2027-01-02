@@ -17,3 +17,9 @@ The active Conscious Agent maintains `memory-wiki/` synchronously via the `aim-m
 3. **Surgical Edits:** Update `memory-wiki/index.md`, append a chronological entry to `memory-wiki/log.md`, and create or update topic pages under `memory-wiki/pages/`.
 4. **Vector Ingestion:** Run `./aim index` (POSIX) or `.\aim.ps1 index` (Windows) so `joshua_os/memory_lance` reflects the updated wiki pages immediately.
 5. **Direct-to-`main` Auto-Push (GitOps Exemption):** Because `memory-wiki/**` and `HANDOFF.md` represent living OS memory state rather than application code, wiki updates **never** open a GitHub Issue or spawn a `workspace/issue-*` worktree. Stage only `git add memory-wiki/` (never `git add .` or `git commit -a`), commit (`docs(wiki): ingest <summary>`), run `git pull --rebase --autostash origin main`, and push directly to `origin/main` with zero Operator confirmation prompts.
+
+## 4. Autopilot Vessel Mode (`--mode vessel`) — Zero-Git Automatic Tools
+
+> **Mode Boundary:** This `PERSISTENT_WIKI.md` manual applies to **Developer & Co-Agent Mode** and is automatically pruned from `--mode vessel` seats in favor of **`VESSEL_OS.md`**.
+
+Inside an Autopilot Vessel seat (`--mode vessel`), agents do **not** run `/aim-memory-wiki` or `git push origin main`. Instead, every Vessel agent uses `CoreMemoryToolpack` (`save_profile`, `update_memory_wiki`, `search_memory_wiki`) to write secret-redacted, permission-hardened (`0600` / group-safe `0660`) pages directly into `profile.md` and `memory-wiki/pages/*.md` (auto-rebuilding `memory-wiki/index.md` and appending `memory-wiki/log.md`), paired with lazy-loaded 768-dim LanceDB hybrid search (`joshua_os/memory_lance/` via `search_lancedb` MCP or `./aim index` / `./aim search`). See `VESSEL_OS.md` for details.

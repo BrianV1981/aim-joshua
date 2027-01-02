@@ -8,7 +8,7 @@ The Blackbox Vault (`<project_root>/archive/.raw_jsonl_blackbox/`) provides port
 - **Shrink-Overwrite Protection:** If `<session_id>.enc` already exists in the vault and a subsequent seal attempt supplies fewer plaintext bytes than previously recorded in `manifest.jsonl`, `vault_session()` refuses to overwrite the larger archive unless `--force` is explicitly passed. When a session grows (e.g., re-sealed later in the same conversation), the previous `.enc` snapshot is preserved under `archive/.raw_jsonl_blackbox/snapshots/` before atomically replacing `<session_id>.enc`.
 
 ## Sealing Commands
-Before closing out a session during `/aim-handoff`, seal the active session transcript (strictly validated against `session_id` path traversal and glob metacharacters, with dedicated resolvers for Antigravity, `~/.grok/sessions`, OpenCode SQLite, and `~/.codex/sessions`, `#197`):
+To archive a raw coding-harness session transcript into the encrypted vault (standard during Developer Mode session closeouts; Autopilot `--mode vessel` seats instead persist live turns automatically in `conversations.db` and snapshot seats via `./aim seat-backup`), run the harness-specific sealer (strictly validated against `session_id` path traversal and glob metacharacters, with dedicated resolvers for Antigravity, `~/.grok/sessions`, OpenCode SQLite, and `~/.codex/sessions`, `#197`):
 ```bash
 ./aim agy-blackbox --session-id <uuid>
 ./aim grok-blackbox --session-id <id>

@@ -1295,13 +1295,67 @@ DEVELOPER_ONLY_MANUALS = (
     "PROJECTS_KANBAN.md",
     "FLEET_ORCHESTRATION.md",
     "GAMEPLAN_SOP.md",
+    "AIM_CLI_TOOLS.md",
+    "COGNITIVE_ARCHITECTURE.md",
+    "HANDOFF_PROTOCOL.md",
+    "PERSISTENT_WIKI.md",
+    "HEADLESS_BOOTSTRAP_PROTOCOL.md",
+    "TESTING_AND_VALIDATION.md",
+    "SCRIPT_MAP.md",
 )
 
+VESSEL_DOCS_README_MD = """# J.O.S.H.U.A. Vessel Mode Manuals (`joshua_os/joshua_os_docs/`)
 
-def prune_developer_docs_for_vessel_seat(os_dir: Path | str) -> List[str]:
-    """Remove developer-only GitOps manuals from a Vessel seat's `joshua_os_docs/` and write `VESSEL_OS.md` (#210)."""
-    docs_dir = Path(os_dir) / "joshua_os_docs"
+This seat runs **J.O.S.H.U.A. Vessel Mode (`--mode vessel`, `v1.11.1`)** — the self-managing Autopilot edition of J.O.S.H.U.A. Developer GitOps manuals (branch worktrees, Kanban boards, pull-request promotion, and remote Git push workflows) are intentionally excluded from this seat so your assistant receives only accurate Autopilot instructions.
+
+## Re-Indexing Seat Knowledge
+Whenever you add or edit Markdown files in `memory-wiki/`, `AGENTS.md`, `VESSEL.md`, or `docs/VESSEL_OS.md` on the host, refresh the local LanceDB hybrid index:
+
+```bash
+./aim index          # Windows PowerShell: .\\aim.ps1 index
+```
+
+## Active Vessel Manuals
+- **`VESSEL_OS.md`**: Primary Autopilot Agent & Seat Handbook — seat file map, SQLite WAL (`conversations.db` `300k/500k` Baton-Relay) + lazy-loaded LanceDB (`memory_lance`) dual-memory architecture, `CoreMemoryToolpack` tools (`read_profile`, `save_profile`, `search_memory_wiki`, `update_memory_wiki`, `search_conversation_history`, `prepare_baton_handoff`), allowed Vessel CLI commands, `./aim seat-backup`, Two-Tier Autonomy, and Inbound Email Firewall.
+- **`HYBRID_SEARCH.md`**: Tantivy BM25 query optimization, 768-dim hybrid Reciprocal Rank Fusion (RRF), N-1/N+1 context expansion, and `search_lancedb` / `recall_memory` MCP retrieval.
+- **`LANCEDB_INGESTION_PROTOCOL.md`**: Paragraph-boundary chunking, SHA-256 cached incremental vector preservation, cross-platform `.lance.lock` safety, and reader-safe compaction.
+- **`DATAJACK_SWARM.md`**: Mounting (`./aim jack-in`), listing, and unmounting (`./aim unplug`) portable Apache Arrow `.parquet` knowledge cartridges.
+- **`BLACKBOX_VAULT.md`**: At-rest Fernet (`AES-128-CBC + HMAC-SHA256`) transcript encryption and key verification reference.
+- **`AGENTS_AMENDMENT_PROTOCOL.md`**: Keeping `memory_lance` synchronized after editing `AGENTS.md` or `memory-wiki/`.
+"""
+
+VESSEL_BOOTSTRAP_MD = """# 🧠 J.O.S.H.U.A. Vessel Seat Personalization Guide
+
+You are operating inside a **J.O.S.H.U.A. Vessel Mode (`--mode vessel`)** Autopilot seat. Consult **`docs/VESSEL_OS.md`** for your complete seat contract and built-in tools.
+
+## 1. TURN-1 OPERATOR PERSONALIZATION
+If `profile.md` or `AGENTS.md` does not yet contain the Operator's name, focus, or communication preferences:
+1. Greet the Operator warmly in plain conversational English (zero developer or Git jargon).
+2. Ask briefly for their name, primary goals/focus for this seat, and any communication preferences or boundaries.
+3. Persist their answers immediately via **`save_profile`** (which atomically updates `profile.md` with secret redaction and hardened file permissions), and if placeholders remain in `AGENTS.md`, update `## 1` in `AGENTS.md` surgically without removing your Vessel guardrails.
+
+## 2. AUTOPILOT CONTINUITY (NO DEVELOPER GITOPS)
+- Maintain durable facts automatically in `memory-wiki/` via **`update_memory_wiki`** and search via **`search_memory_wiki`** or **`search_lancedb`** MCP.
+- Let `conversations.db` track turns automatically; when token usage reaches the **300,000-token** `WARN` threshold (before the **500,000-token** `CLIFF`), finish answering completely and call **`prepare_baton_handoff`** to roll cleanly into the next generation.
+- Never run developer GitOps commands (`fix`, `promote`, `push`, `projects`) or `git push`.
+"""
+
+
+def prune_developer_docs_for_vessel_seat(
+    os_dir: Path | str,
+    *,
+    seat_dir: Optional[Path | str] = None,
+) -> List[str]:
+    """Remove developer-only GitOps manuals from a Vessel seat, write `VESSEL_OS.md`, and install Vessel-clean `README.md` + `BOOTSTRAP.md` (#210, #213)."""
+    os_root = Path(os_dir)
+    docs_dir = os_root / "joshua_os_docs"
     removed: List[str] = []
+    vessel_os_text = ""
+    try:
+        vessel_os_text = _load_vessel_template("personal", "VESSEL_OS.md")
+    except Exception:
+        vessel_os_text = ""
+
     if docs_dir.is_dir():
         for fname in DEVELOPER_ONLY_MANUALS:
             target = docs_dir / fname
@@ -1312,10 +1366,28 @@ def prune_developer_docs_for_vessel_seat(os_dir: Path | str) -> List[str]:
                 except OSError:
                     pass
         try:
-            vessel_os_text = _load_vessel_template("personal", "VESSEL_OS.md")
-            _atomic_write_text(docs_dir / "VESSEL_OS.md", vessel_os_text, harden=False)
+            if vessel_os_text:
+                _atomic_write_text(docs_dir / "VESSEL_OS.md", vessel_os_text, harden=False)
+            _atomic_write_text(docs_dir / "README.md", VESSEL_DOCS_README_MD, harden=False)
         except Exception:
             pass
+
+    if os_root.is_dir():
+        try:
+            _atomic_write_text(os_root / "BOOTSTRAP.md", VESSEL_BOOTSTRAP_MD, harden=False)
+        except Exception:
+            pass
+
+    resolved_seat = Path(seat_dir) if seat_dir is not None else os_root.parent
+    if vessel_os_text and resolved_seat.is_dir() and not resolved_seat.is_symlink():
+        seat_docs = resolved_seat / "docs"
+        if (resolved_seat / "config" / "vessel.json").is_file() or seat_dir is not None:
+            try:
+                seat_docs.mkdir(parents=True, exist_ok=True)
+                if not (seat_docs / "VESSEL_OS.md").is_symlink():
+                    _atomic_write_text(seat_docs / "VESSEL_OS.md", vessel_os_text, harden=False)
+            except Exception:
+                pass
     return removed
 
 
@@ -1363,6 +1435,10 @@ def sync_vessel_seat_lance_index(
         existing_rows = vb._projected_rows(vb.get_table(), ("fragment_id", "session_id"))
         existing_sids = {str(r.get("session_id") or "") for r in existing_rows}
 
+        os_owned_sids = {
+            "foundation-joshua_os/joshua_os_docs/VESSEL_OS.md",
+            "foundation-joshua_os/joshua_os_docs/README.md",
+        }
         targets: List[tuple[str, str, Path]] = [
             ("foundation-AGENTS.md", "AGENTS.md", seat / "AGENTS.md"),
             ("foundation-VESSEL.md", "VESSEL.md", seat / "VESSEL.md"),
@@ -1371,16 +1447,24 @@ def sync_vessel_seat_lance_index(
                 "joshua_os/joshua_os_docs/VESSEL_OS.md",
                 os_root / "joshua_os_docs" / "VESSEL_OS.md",
             ),
+            (
+                "foundation-joshua_os/joshua_os_docs/README.md",
+                "joshua_os/joshua_os_docs/README.md",
+                os_root / "joshua_os_docs" / "README.md",
+            ),
         ]
         fragments: List[Dict[str, Any]] = []
+        incoming_sids: set[str] = set()
         now_iso = _utc_now_iso()
         for sid, rel_label, fpath in targets:
-            if not replace_seed and sid in existing_sids and sid != "foundation-AGENTS.md":
-                continue
-            if not replace_seed and sid == "foundation-AGENTS.md" and "foundation-joshua_os/joshua_os_docs/VESSEL_OS.md" in existing_sids:
-                continue
+            if not replace_seed and sid not in os_owned_sids:
+                if sid in existing_sids and sid != "foundation-AGENTS.md":
+                    continue
+                if sid == "foundation-AGENTS.md" and "foundation-joshua_os/joshua_os_docs/VESSEL_OS.md" in existing_sids:
+                    continue
             if not fpath.is_file() or fpath.is_symlink():
                 continue
+            incoming_sids.add(sid)
             raw_text = fpath.read_text(encoding="utf-8", errors="ignore")
             chunks = _chunk_markdown_for_seed(raw_text)
             total = len(chunks)
@@ -1413,7 +1497,10 @@ def sync_vessel_seat_lance_index(
 
         vb.upsert_fragments(
             fragments,
-            purge_predicate=lambda row, _incoming: str(row.get("session_id") or "") in dev_sids,
+            purge_predicate=lambda row, _incoming: (
+                str(row.get("session_id") or "") in dev_sids
+                or str(row.get("session_id") or "") in incoming_sids
+            ),
             compact_immediate=False,
         )
         lock_file = lance_dir / ".lance.lock"
@@ -1454,6 +1541,7 @@ def scaffold_seat(
     operator_email: str = "",
     local_git_ledger: bool = True,
     preserve_group_acl: Optional[bool] = None,
+    overwrite_untouched_developer_files: bool = False,
 ) -> Dict[str, Any]:
     """Creates a clean, standardized J.O.S.H.U.A. Vessel seat directory."""
     if template not in VALID_TEMPLATES:
@@ -1470,6 +1558,26 @@ def scaffold_seat(
         "{{OPERATOR_NAME}}": operator_name or "[ASK OPERATOR FOR THEIR NAME ON TURN 1 AND SAVE VIA save_profile]",
         "{{OPERATOR_EMAIL}}": operator_email or "[ASK OPERATOR FOR THEIR EMAIL ON TURN 1 AND SAVE VIA save_profile]",
     }
+
+    if overwrite_untouched_developer_files:
+        default_dev_agents_path = Path(_HERE) / "templates" / "default_AGENTS.md"
+        seat_agents = seat / "AGENTS.md"
+        if seat_agents.is_file() and not seat_agents.is_symlink() and default_dev_agents_path.is_file():
+            try:
+                cur_agents = seat_agents.read_text(encoding="utf-8", errors="ignore").strip()
+                def_agents = default_dev_agents_path.read_text(encoding="utf-8", errors="ignore").strip()
+                if cur_agents == def_agents:
+                    seat_agents.unlink()
+            except OSError:
+                pass
+        seat_tools = seat / "TOOLS.md"
+        if seat_tools.is_file() and not seat_tools.is_symlink():
+            try:
+                cur_tools = seat_tools.read_text(encoding="utf-8", errors="ignore")
+                if cur_tools.startswith("# J.O.S.H.U.A. Modular Tool Registry") and "aim fix <id>" in cur_tools:
+                    seat_tools.unlink()
+            except OSError:
+                pass
 
     for fname in ("AGENTS.md", "VESSEL.md"):
         dest = seat / fname

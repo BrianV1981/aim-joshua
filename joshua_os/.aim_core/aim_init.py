@@ -449,7 +449,7 @@ def init_workspace(args=None):
         if resolved_op_email is None:
             resolved_op_email = existing_vcfg.operator_email
 
-        aim_vessel.prune_developer_docs_for_vessel_seat(OS_DIR)
+        aim_vessel.prune_developer_docs_for_vessel_seat(OS_DIR, seat_dir=BASE_DIR)
         seat_info = aim_vessel.scaffold_seat(
             BASE_DIR,
             vessel_name=resolved_name,
@@ -457,6 +457,7 @@ def init_workspace(args=None):
             operator_name=resolved_op_name,
             operator_email=resolved_op_email,
             local_git_ledger=not os.path.exists(os.path.join(BASE_DIR, ".git")),
+            overwrite_untouched_developer_files=bool(not already_vessel),
         )
         cfg_file = os.path.join(OS_DIR, ".aim_core", "CONFIG.json")
         if is_reinstall and os.path.isfile(cfg_file):

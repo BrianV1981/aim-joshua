@@ -1746,13 +1746,13 @@ def cmd_update(args):
 
             if _is_active_vessel_workspace(BASE_DIR):
                 try:
-                    from aim_vessel import (
-                        prune_developer_docs_for_vessel_seat,
-                        sync_vessel_seat_lance_index,
-                    )
+                    import importlib
 
-                    prune_developer_docs_for_vessel_seat(OS_DIR)
-                    sync_vessel_seat_lance_index(BASE_DIR, OS_DIR, replace_seed=False)
+                    import aim_vessel as _aim_vessel_mod
+
+                    _aim_vessel_mod = importlib.reload(_aim_vessel_mod)
+                    _aim_vessel_mod.prune_developer_docs_for_vessel_seat(OS_DIR, seat_dir=BASE_DIR)
+                    _aim_vessel_mod.sync_vessel_seat_lance_index(BASE_DIR, OS_DIR, replace_seed=False)
                 except Exception as exc:
                     log_swallowed("aim_cli.cmd_update.prune_vessel_docs", exc)
 

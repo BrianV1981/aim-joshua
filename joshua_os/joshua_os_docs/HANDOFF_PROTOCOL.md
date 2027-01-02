@@ -34,5 +34,15 @@ Invoke the `aim-handoff` skill to close out memory state in a single turn:
 ---
 
 ## Cross-Platform LanceDB Retrieval
-1. **Primary (Native MCP):** Call the `search_lancedb` MCP tool (`joshua_os/.aim_core/mcp_lancedb.py`).
+1. **Primary (Native MCP):** Call the `search_lancedb` (or `recall_memory`) MCP tool (`joshua_os/.aim_core/mcp_lancedb.py`).
 2. **Fallback (CLI):** Use the project wrapper (`./aim search "<query>"` on POSIX; `.\aim.ps1 search "<query>"` or `aim.cmd search "<query>"` on Windows) or the engine venv Python (`./joshua_os/venv/bin/python3 joshua_os/.aim_core/aim_cli.py search "<query>"` on POSIX; `.\joshua_os\venv\Scripts\python.exe joshua_os\.aim_core\aim_cli.py search "<query>"` on Windows — never bare `python3` on Windows).
+
+---
+
+## Autopilot Vessel Mode (`--mode vessel`) — Automatic `300k / 500k` Baton-Relay
+
+> **Mode Boundary:** This `HANDOFF_PROTOCOL.md` manual applies to **Developer & Co-Agent Mode** and is automatically pruned from `--mode vessel` seats in favor of **`VESSEL_OS.md`**.
+
+Inside an Autopilot Vessel seat (`--mode vessel`), agents **never** run `/aim-handoff`, `git push origin main`, or `tmux` baton commands. Instead, `BatonRelayStore` (`conversations.db`, Option-1A SQLite WAL + FTS5) tracks cumulative generation tokens automatically (`GEN #1 -> GEN #2 -> ...`):
+- At **`300,000` tokens** (`WARN`, `handoff_armed=1`), the Vessel agent finishes answering the Operator and calls its built-in **`prepare_baton_handoff`** tool (`CoreMemoryToolpack`), sealing `GEN #N`, atomically writing secret-redacted `HANDOFF.md` + `.pending_baton_handoff.json` (with verbatim last-reply carryover), and opening `GEN #(N+1)` before the **`500,000`-token** hard cliff.
+- All sealed and active generations remain searchable via **`search_conversation_history`**, while curated knowledge lives in `memory-wiki/` + lazy-loaded `joshua_os/memory_lance/`. See `VESSEL_OS.md` for the complete Vessel seat handbook.
