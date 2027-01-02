@@ -53,19 +53,23 @@ mkdir C:\aim-seats\my-assistant; cd C:\aim-seats\my-assistant
 
 Vessel provisioning automatically writes the seat's Autopilot `AGENTS.md`, `VESSEL.md`, and `docs/VESSEL_OS.md` handbook, prunes all 11 developer-only GitOps manuals from both `joshua_os/joshua_os_docs/` and `joshua_os/memory_lance/`, installs a local-only `.git/hooks/pre-push` guard, and disables developer GitOps CLI subcommands (`rc=2`). Lightweight seats without full `joshua_os/` can also be scaffolded via `aim-vessel init <dir> --template personal`.
 
-## 3. Re-Initializing or Converting an Installed Workspace (`aim init`)
-Inside an already-scaffolded workspace, run headless initialization or convert an untouched project into a Vessel seat:
+## 3. Re-Initializing or Switching Modes On the Fly (`aim mode` & `aim init`)
+When `install.sh` / `install.ps1` runs in an interactive terminal (`--wizard`), it presents a guided mode, embedding-provider, and recall-hook setup wizard; set `AIM_HEADLESS=1` (or pass `--headless` / explicit `--mode clean|agent|core|vessel`) for non-interactive CI and fleet scripts.
+
+Inside an already-installed workspace, inspect or losslessly switch between **Developer GitOps Mode** and **Auto Memory Mode** (`--mode vessel`) at any time without losing `memory-wiki/`, `conversations.db`, `profile.md`, or custom `AGENTS.md` / pre-push hooks:
 
 ```bash
-# Linux / macOS / WSL — Developer Mode headless init
+# Lossless on-the-fly mode switching (Developer <-> Auto Memory / Vessel Mode)
+./aim mode status --json
+./aim mode toggle
+./aim mode auto --template personal
+./aim mode developer
+
+# Equivalent headless init pathways (POSIX & Windows PowerShell)
 ./aim init --headless
-
-# Convert or re-initialize as an Autopilot Vessel seat
 ./aim init --mode vessel --template personal --headless
-
-# Windows 10/11 (PowerShell)
-.\aim.ps1 init --headless
-.\aim.ps1 init --mode vessel --template personal --headless
+./aim init --mode developer --headless
+.\aim.ps1 mode toggle
 ```
 
 ## 4. Verification

@@ -59,10 +59,19 @@ try {
         $SourceRoot = $TempClone
     }
     $BootstrapScript = Join-Path $SourceRoot "joshua_os\.aim_core\bootstrap_install.py"
-    if ($PySpec -eq "py-3") {
-        & py -3 $BootstrapScript --mode clean --source $SourceRoot --target $CurrentDir
+    $IsGuidedTty = ([Environment]::UserInteractive -and (-not [Console]::IsOutputRedirected) -and (-not [Console]::IsInputRedirected) -and ($env:AIM_HEADLESS -ne "1") -and (-not $env:CI) -and (-not $env:AIM_INSTALL_MODE))
+    if ($IsGuidedTty) {
+        if ($PySpec -eq "py-3") {
+            & py -3 $BootstrapScript --wizard --source $SourceRoot --target $CurrentDir
+        } else {
+            & $PySpec $BootstrapScript --wizard --source $SourceRoot --target $CurrentDir
+        }
     } else {
-        & $PySpec $BootstrapScript --mode clean --source $SourceRoot --target $CurrentDir
+        if ($PySpec -eq "py-3") {
+            & py -3 $BootstrapScript --mode clean --source $SourceRoot --target $CurrentDir
+        } else {
+            & $PySpec $BootstrapScript --mode clean --source $SourceRoot --target $CurrentDir
+        }
     }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {

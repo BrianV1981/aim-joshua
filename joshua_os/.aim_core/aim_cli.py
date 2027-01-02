@@ -326,6 +326,21 @@ def cmd_vessel(args):
     sys.exit(2)
 
 
+def cmd_mode(args):
+    """Inspect or losslessly switch workspace operating mode: developer <-> auto (vessel) (#215)."""
+    try:
+        from mode_switcher import execute_mode_args
+    except ImportError as exc:
+        if getattr(args, "as_json", False):
+            print(json.dumps({"ok": False, "error": f"mode_switcher module unavailable: {exc}"}, indent=2))
+        else:
+            print(f"[ERROR] mode_switcher module unavailable: {exc}", file=sys.stderr)
+        sys.exit(1)
+    rc = int(execute_mode_args(args, default_workspace=BASE_DIR))
+    if rc != 0:
+        sys.exit(rc)
+
+
 def cmd_seat_backup(args):
     """Create, verify, or restore SQLite-safe & rclone-crypt encrypted Vessel seat backups (#210)."""
     try:
@@ -1308,11 +1323,17 @@ def cmd_init(args):
 
 
 def cmd_config(args):
-    """Dispatches to aim_config.py (TUI Cockpit)."""
+    """Dispatches to aim_config.py (TUI Cockpit or headless --status/--json snapshot)."""
+    cfg_args = []
+    if getattr(args, "status", False):
+        cfg_args.append("--status")
+    if getattr(args, "as_json", False):
+        cfg_args.append("--json")
     try:
-        run_cmd([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_config.py")], check=True)
+        run_cmd([VENV_PYTHON, os.path.join(AIM_CORE_DIR, "aim_config.py")] + cfg_args, check=True)
     except subprocess.CalledProcessError as e:
         print(f"[ERROR] 'aim config' failed: {e}", file=sys.stderr)
+        sys.exit(e.returncode or 1)
         sys.exit(e.returncode or 1)
 
 
@@ -2019,8 +2040,27 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--operator-email", type=str, default=None, help="Operator email (--mode vessel)")
     init_parser.add_argument("--clean", action="store_true", help="Reset docs and seed default LanceDB brain")
 
+    mode_parser = subparsers.add_parser(
+        "mode",
+        help="Inspect or switch workspace between Developer GitOps Mode and Auto Memory (Vessel) Mode (#215)",
+    )
+    try:
+        from mode_switcher import configure_mode_parser
+
+        configure_mode_parser(mode_parser)
+    except ImportError:
+        mode_parser.add_argument("action", nargs="?", default="status")
+        mode_parser.add_argument("--path", default=None)
+        mode_parser.add_argument("--template", choices=("personal", "concierge", "analyst"), default=None)
+        mode_parser.add_argument("--name", default=None)
+        mode_parser.add_argument("--operator-name", default=None)
+        mode_parser.add_argument("--operator-email", default=None)
+        mode_parser.add_argument("--json", action="store_true", dest="as_json")
+
     subparsers.add_parser("status", help="Show latest session continuity pulse")
-    subparsers.add_parser("config", aliases=["tui"], help="Open the interactive configuration menu")
+    cfg_parser = subparsers.add_parser("config", aliases=["tui"], help="Open the interactive Sovereign Cockpit menu")
+    cfg_parser.add_argument("--status", action="store_true", help="Print non-interactive Cockpit dashboard summary")
+    cfg_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit Cockpit snapshot as JSON")
     subparsers.add_parser("core-memory", help="Open CORE_MEMORY.md in $EDITOR")
 
     update_parser = subparsers.add_parser("update", help="Update the local J.O.S.H.U.A. engine")
@@ -2420,6 +2460,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 COMMAND_HANDLERS = {
     "init": cmd_init,
+    "mode": cmd_mode,
     "status": cmd_status,
     "core-memory": cmd_core_memory,
     "search": cmd_search,

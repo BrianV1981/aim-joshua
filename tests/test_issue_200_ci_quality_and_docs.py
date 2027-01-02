@@ -87,6 +87,8 @@ def test_zero_bare_except_and_complete_subprocess_timeout_sweep():
         "reasoning_utils.py",
         "aim_router.py",
         "aim_engine.py",
+        "aim_config.py",
+        "mode_switcher.py",
     )
     untimed: list[str] = []
     for mod_name in checked_modules:

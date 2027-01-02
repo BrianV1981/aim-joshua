@@ -470,6 +470,197 @@ def _register_windows_powershell_alias(target: Path, cli_name: str, home: Path) 
             profile_file.write_text(f"{existing}{sep}# A.I.M. CLI - {safe_name}\n{fn_line}\n", encoding="utf-8")
 
 
+def _apply_post_install_preferences(
+    target: Path,
+    dst_os: Path,
+    *,
+    mode: str,
+    operator_name: str = "",
+    embedding_provider: str | None = None,
+    embedding_model: str | None = None,
+    embedding_endpoint: str | None = None,
+    enable_recall_hook: bool = False,
+    home: Path | None = None,
+) -> None:
+    """Apply optional Day-0 operator personalization, embedding config, and recall-hook registration (#215)."""
+    import json
+
+    clean_op = (operator_name or "").strip()
+    if mode in ("clean", "agent") and clean_op and not clean_op.startswith("[ASK OPERATOR"):
+        agents_file = target / "AGENTS.md"
+        placeholder = "[ASK OPERATOR FOR THEIR NAME AND FILL IT IN HERE USING FILE EDIT TOOLS]"
+        if agents_file.is_file() and not agents_file.is_symlink():
+            try:
+                txt = agents_file.read_text(encoding="utf-8")
+                if placeholder in txt:
+                    agents_file.write_text(txt.replace(placeholder, clean_op, 1), encoding="utf-8")
+            except OSError:
+                pass
+
+    if embedding_provider:
+        cfg_path = dst_os / ".aim_core" / "CONFIG.json"
+        cfg_data: dict = {}
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    cfg_data = loaded
+            except Exception:
+                cfg_data = {}
+        models_blk = cfg_data.setdefault("models", {})
+        if not isinstance(models_blk, dict):
+            models_blk = {}
+            cfg_data["models"] = models_blk
+        prov = embedding_provider.strip().lower()
+        default_mod = "gemini-embedding-001" if prov == "google" else "nomic-embed-text"
+        default_ep = (
+            "https://generativelanguage.googleapis.com"
+            if prov == "google"
+            else "http://127.0.0.1:11434/api/embeddings"
+        )
+        models_blk["embedding_provider"] = prov
+        models_blk["embedding"] = (embedding_model or "").strip() or default_mod
+        models_blk["embedding_endpoint"] = (embedding_endpoint or "").strip() or default_ep
+        cfg_data.setdefault("paths", {"project_root": str(target), "os_root": str(dst_os), "aim_root": str(dst_os)})
+        cfg_data.setdefault(
+            "settings",
+            {"obsidian_vault_path": str(target / "memory-wiki"), "allowed_root": str(target)},
+        )
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(cfg_data, indent=2) + "\n", encoding="utf-8")
+        try:
+            from blackbox_vault import harden_sensitive_path
+
+            harden_sensitive_path(cfg_path, is_dir=False)
+        except Exception:
+            pass
+
+    if enable_recall_hook:
+        try:
+            from recall_hook import _detect_hook_harnesses, manage_recall_hooks
+
+            eff_home = home or Path.home()
+            detected = _detect_hook_harnesses(eff_home) or ["agy"]
+            manage_recall_hooks(harnesses=detected, home_dir=str(eff_home))
+        except Exception as exc:
+            print(f"    [WARN] Optional prompt auto-recall hook setup skipped: {exc}", file=sys.stderr)
+
+
+def run_guided_installer_wizard(
+    target_dir: str,
+    *,
+    input_fn=None,
+    output_fn=print,
+    use_controlling_tty: bool = False,
+) -> dict:
+    """Zero-dependency stdlib interactive setup wizard for J.O.S.H.U.A. (#215)."""
+    tty_handle = None
+    if input_fn is not None:
+        prompt_reader = input_fn
+    elif use_controlling_tty and (sys.stdin is None or not sys.stdin.isatty()):
+        tty_dev = "CONIN$" if os.name == "nt" else "/dev/tty"
+        try:
+            tty_handle = open(tty_dev, "r", encoding="utf-8", errors="replace")
+
+            def _read_from_tty(prompt_text: str = "") -> str:
+                output_fn(prompt_text, end="", flush=True)
+                line = tty_handle.readline()
+                if line == "":
+                    raise EOFError
+                return line.rstrip("\r\n")
+
+            prompt_reader = _read_from_tty
+        except OSError:
+            return {"mode": "clean"}
+    else:
+        prompt_reader = input
+
+    def _ask(prompt_label: str, default: str = "") -> str:
+        suffix = f" [{default}]" if default else ""
+        try:
+            raw = prompt_reader(f"{prompt_label}{suffix}: ")
+        except (EOFError, KeyboardInterrupt):
+            return default
+        if raw is None:
+            return default
+        val = str(raw).strip()
+        return val if val else default
+
+    try:
+        output_fn("")
+        output_fn("============================================================")
+        output_fn("  J.O.S.H.U.A. GUIDED WORKSPACE INSTALLER")
+        output_fn(f"  Target Workspace: {Path(target_dir).resolve()}")
+        output_fn("============================================================")
+        output_fn("Select Operating Mode (you can switch anytime via './aim mode toggle' or './aim config'):")
+        output_fn("  [1] Developer GitOps Mode (Default) — Worktree isolation, Kanban & /aim-handoff")
+        output_fn("  [2] Auto Memory Mode (Vessel)       — Self-managing SQLite Baton-Relay + Memory Wiki")
+        output_fn("  [3] Specialist Co-Agent Blueprint   — Domain persona from aim-coagents")
+        mode_choice = _ask("Choose mode (1/2/3)", "1").lower()
+
+        result: dict = {
+            "mode": "clean",
+            "persona_name": None,
+            "vessel_template": "personal",
+            "vessel_name": "J.O.S.H.U.A. Vessel",
+            "operator_name": "",
+            "operator_email": "",
+            "embedding_provider": None,
+            "embedding_model": None,
+            "embedding_endpoint": None,
+            "enable_recall_hook": False,
+        }
+
+        if mode_choice in ("2", "auto", "vessel", "easy"):
+            result["mode"] = "vessel"
+            output_fn("\nSelect Auto Memory Seat Template:")
+            output_fn("  [1] personal  — Personal assistant, notes & everyday research")
+            output_fn("  [2] concierge — Client/customer operations & scheduling")
+            output_fn("  [3] analyst   — Deep domain research & executive synthesis")
+            tpl_choice = _ask("Choose template (1/2/3)", "1").lower()
+            tpl_map = {"1": "personal", "2": "concierge", "3": "analyst"}
+            result["vessel_template"] = tpl_map.get(tpl_choice, tpl_choice if tpl_choice in ("personal", "concierge", "analyst") else "personal")
+            result["vessel_name"] = _ask("Assistant Display Name", "J.O.S.H.U.A. Vessel")
+            result["operator_name"] = _ask("Your Name (optional, Enter to skip)", "")
+            result["operator_email"] = _ask("Your Email (optional, Enter to skip)", "")
+        elif mode_choice in ("3", "agent", "coagent"):
+            result["mode"] = "agent"
+            result["persona_name"] = _ask("Co-Agent Persona Blueprint Name (e.g. aim-auditor)", "") or None
+            result["operator_name"] = _ask("Your Name (optional, Enter to skip)", "")
+        else:
+            result["mode"] = "clean"
+            result["operator_name"] = _ask("Your Name for AGENTS.md (optional, Enter to skip)", "")
+
+        output_fn("\nSelect 768-dim Hybrid Vector Embedding Engine:")
+        output_fn("  [1] Local Ollama (nomic-embed-text — offline-capable default)")
+        output_fn("  [2] Google Gemini API (gemini-embedding-001)")
+        output_fn("  [3] OpenAI-Compatible Endpoint")
+        emb_choice = _ask("Choose embedding engine (1/2/3)", "1").lower()
+        if emb_choice in ("2", "google", "gemini"):
+            result["embedding_provider"] = "google"
+            result["embedding_model"] = "gemini-embedding-001"
+            result["embedding_endpoint"] = "https://generativelanguage.googleapis.com"
+        elif emb_choice in ("3", "openai", "openai-compat"):
+            result["embedding_provider"] = "openai-compat"
+            result["embedding_model"] = _ask("Embedding Model ID", "text-embedding-3-small")
+            result["embedding_endpoint"] = _ask("Embedding Endpoint URL", "https://api.openai.com/v1/embeddings")
+        else:
+            result["embedding_provider"] = "local"
+            result["embedding_model"] = "nomic-embed-text"
+            result["embedding_endpoint"] = "http://127.0.0.1:11434/api/embeddings"
+
+        hook_ans = _ask("\nEnable <50ms prompt-submit auto-recall hook across detected harnesses? (y/N)", "n").lower()
+        result["enable_recall_hook"] = hook_ans in ("y", "yes", "1", "true")
+        output_fn("")
+        return result
+    finally:
+        if tty_handle is not None:
+            try:
+                tty_handle.close()
+            except OSError:
+                pass
+
+
 def install_project(
     target_dir: str,
     *,
@@ -485,6 +676,10 @@ def install_project(
     skip_shell_rc: bool = False,
     install_ref: str | None = None,
     allow_main: bool = False,
+    embedding_provider: str | None = None,
+    embedding_model: str | None = None,
+    embedding_endpoint: str | None = None,
+    enable_recall_hook: bool = False,
 ) -> Path:
     """Install J.O.S.H.U.A. (`clean`, `agent`, `core`, or `vessel`) into `target_dir`."""
     if mode not in ("clean", "agent", "core", "vessel"):
@@ -737,15 +932,51 @@ def install_project(
                 if alias_sh.is_file() and shutil.which("bash"):
                     run_cmd(["bash", str(alias_sh), str(target), safe_alias], timeout=60, check=False)
 
+        _apply_post_install_preferences(
+            target,
+            dst_os,
+            mode=mode,
+            operator_name=operator_name,
+            embedding_provider=embedding_provider,
+            embedding_model=embedding_model,
+            embedding_endpoint=embedding_endpoint,
+            enable_recall_hook=enable_recall_hook,
+            home=home,
+        )
+
         return target
     finally:
         if temp_clone and temp_clone.exists():
             shutil.rmtree(temp_clone, ignore_errors=True)
 
 
+def _is_headless_environment() -> bool:
+    if os.environ.get("AIM_HEADLESS", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("CI", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("DEBIAN_FRONTEND", "").strip().lower() == "noninteractive":
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="J.O.S.H.U.A. Cross-Platform Bootstrap Installer")
-    parser.add_argument("--mode", choices=["clean", "agent", "core", "vessel"], default="clean")
+    parser.add_argument("--mode", choices=["clean", "agent", "core", "vessel"], default=None)
+    parser.add_argument(
+        "--wizard",
+        "--guided",
+        dest="wizard",
+        action="store_true",
+        help="Launch interactive guided setup wizard (Developer Mode vs Auto Memory Mode, embeddings, recall hook)",
+    )
+    parser.add_argument(
+        "--headless",
+        "--non-interactive",
+        dest="headless",
+        action="store_true",
+        help="Run non-interactively without guided prompts",
+    )
     parser.add_argument("--target", default=os.getcwd(), help="Target project directory (default: cwd)")
     parser.add_argument("--source", default=None, help="Optional local aim-joshua source checkout")
     parser.add_argument("--persona", default=None, help="Optional Co-Agent persona name for --mode agent")
@@ -756,8 +987,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Vessel seat template when --mode vessel is used (default: personal)",
     )
     parser.add_argument("--vessel-name", default="J.O.S.H.U.A. Vessel", help="Friendly Vessel persona name")
-    parser.add_argument("--operator-name", default="", help="Operator display name for Vessel profile.md")
+    parser.add_argument("--operator-name", default="", help="Operator display name for AGENTS.md / profile.md")
     parser.add_argument("--operator-email", default="", help="Operator email for Vessel profile.md")
+    parser.add_argument(
+        "--embedding-provider",
+        choices=["local", "google", "openai-compat"],
+        default=None,
+        help="Optional initial 768-dim embedding provider in CONFIG.json",
+    )
+    parser.add_argument("--embedding-model", default=None, help="Optional initial embedding model name")
+    parser.add_argument("--embedding-endpoint", default=None, help="Optional initial embedding endpoint URL")
+    parser.add_argument(
+        "--enable-recall-hook",
+        action="store_true",
+        help="Enable opt-in <50ms prompt-submit auto-recall hook across detected harnesses",
+    )
     parser.add_argument("--skip-deps", action="store_true", help="Skip Python venv creation and pip install")
     parser.add_argument("--home", default=None, help="Override HOME directory (testing)")
     parser.add_argument("--skip-shell-rc", action="store_true", help="Skip shell RC / PowerShell profile alias registration")
@@ -770,21 +1014,59 @@ def main(argv: list[str] | None = None) -> int:
     skip_shell_rc = bool(args.skip_shell_rc or os.environ.get("AIM_SKIP_SHELL_RC") == "1")
     source_override = args.source or os.environ.get("AIM_INSTALL_SOURCE") or None
 
+    env_mode = os.environ.get("AIM_INSTALL_MODE", "").strip().lower() or None
+    chosen_mode = args.mode or (env_mode if env_mode in ("clean", "agent", "core", "vessel") else None)
+    persona_name = args.persona
+    vessel_template = args.template
+    vessel_name = args.vessel_name
+    operator_name = args.operator_name
+    operator_email = args.operator_email
+    embedding_provider = args.embedding_provider
+    embedding_model = args.embedding_model
+    embedding_endpoint = args.embedding_endpoint
+    enable_recall_hook = bool(args.enable_recall_hook)
+
+    should_run_wizard = False
+    if not args.headless and not _is_headless_environment():
+        if args.wizard:
+            should_run_wizard = True
+        elif chosen_mode is None and sys.stdout is not None and sys.stdout.isatty():
+            should_run_wizard = True
+
+    if should_run_wizard:
+        wiz = run_guided_installer_wizard(args.target)
+        chosen_mode = wiz.get("mode") or chosen_mode or "clean"
+        persona_name = wiz.get("persona_name") or persona_name
+        vessel_template = wiz.get("vessel_template") or vessel_template
+        vessel_name = wiz.get("vessel_name") or vessel_name
+        operator_name = wiz.get("operator_name") or operator_name
+        operator_email = wiz.get("operator_email") or operator_email
+        embedding_provider = embedding_provider or wiz.get("embedding_provider")
+        embedding_model = embedding_model or wiz.get("embedding_model")
+        embedding_endpoint = embedding_endpoint or wiz.get("embedding_endpoint")
+        enable_recall_hook = enable_recall_hook or bool(wiz.get("enable_recall_hook"))
+
+    final_mode = chosen_mode or "clean"
+
     try:
         installed = install_project(
             target_dir=args.target,
-            mode=args.mode,
+            mode=final_mode,
             source_dir=source_override,
-            persona_name=args.persona,
-            vessel_template=args.template,
-            vessel_name=args.vessel_name,
-            operator_name=args.operator_name,
-            operator_email=args.operator_email,
+            persona_name=persona_name,
+            vessel_template=vessel_template,
+            vessel_name=vessel_name,
+            operator_name=operator_name,
+            operator_email=operator_email,
             skip_deps=skip_deps,
             home_dir=home_override,
             skip_shell_rc=skip_shell_rc,
             install_ref=args.ref,
             allow_main=args.allow_main,
+            embedding_provider=embedding_provider,
+            embedding_model=embedding_model,
+            embedding_endpoint=embedding_endpoint,
+            enable_recall_hook=enable_recall_hook,
         )
     except Exception as exc:
         print(str(exc), file=sys.stderr)
@@ -792,18 +1074,19 @@ def main(argv: list[str] | None = None) -> int:
 
     print("")
     print("--- INSTALLATION COMPLETE ---")
-    print(f"Installed J.O.S.H.U.A. ({args.mode}) into {installed}")
+    print(f"Installed J.O.S.H.U.A. ({final_mode}) into {installed}")
     if os.name == "nt":
         print("Next steps (PowerShell / CMD):")
         print("  1. .\\aim.ps1 doctor   (or: aim.cmd doctor)")
-        print("  2. Customize AGENTS.md and run: .\\aim.ps1 index")
+        print("  2. .\\aim.ps1 config   (open Sovereign Cockpit TUI or toggle Auto Memory Mode via .\\aim.ps1 mode toggle)")
+        print("  3. Customize AGENTS.md and run: .\\aim.ps1 index")
     else:
         safe_hint = sanitize_cli_alias_name(installed.name)
         alias_hint = f"       (or: {safe_hint} doctor)" if safe_hint else ""
         print("Next steps:")
         print("  1. source ~/.bashrc   (or ~/.zshrc)")
         print(f"  2. ./aim doctor{alias_hint}")
-        print("  3. Customize AGENTS.md and run: ./aim index")
+        print("  3. ./aim config       (open Sovereign Cockpit TUI or toggle Auto Memory Mode via ./aim mode toggle)")
     return 0
 
 

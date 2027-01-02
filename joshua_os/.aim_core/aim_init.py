@@ -403,6 +403,19 @@ def init_workspace(args=None):
         print(f"[ERROR] Unsupported --mode '{effective_mode}'. Choose 'developer' or 'vessel'.", file=sys.stderr)
         sys.exit(2)
 
+    if already_vessel and explicit_mode and effective_mode == "developer" and not is_clean:
+        try:
+            from mode_switcher import switch_workspace_mode
+
+            switch_workspace_mode(
+                BASE_DIR,
+                "developer",
+                force_upstream=bool("--force-upstream" in args),
+            )
+            already_vessel = False
+        except ImportError:
+            pass
+
     print("""
 --- A.I.M. SOVEREIGN INSTALLER ---""")
     

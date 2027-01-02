@@ -82,6 +82,7 @@ py-modules = [
     "maintenance",
     "mcp_lancedb",
     "mcp_telemetry",
+    "mode_switcher",
     "process_utils",
     "reasoning_utils",
     "recall_hook",

@@ -144,6 +144,12 @@ Once installed in your project directory:
    ```bash
    ./aim update         # Windows PowerShell: .\aim.ps1 update (supports --ref <tag> or --source <dir>)
    ```
+4. **Open the Sovereign Cockpit TUI or Toggle Auto Memory Mode On the Fly (`#215`):** Switch any downstream project losslessly between **Developer GitOps Mode** and **Auto Memory Mode** (`--mode vessel` self-managing SQLite Baton-Relay + Memory Wiki) from the CLI, the interactive Cockpit TUI, or `aim-connect`'s 3-dot sidebar session menu:
+   ```bash
+   ./aim config                  # Launch interactive Sovereign Cockpit TUI (or --status / --json)
+   ./aim mode toggle             # Lossless 1-command switch: developer <-> auto (vessel)
+   ./aim mode status --json      # Deterministic JSON mode & memory inspection
+   ```
 
 ### Shared MCP Engine (One Engine, Per-Project Memory)
 `search_lancedb` runs from **one** versioned engine at `~/.aim/engine` (override with `AIM_ENGINE_ROOT`), so there is a single copy to update instead of one per project. The database, however, is always per project: the server resolves `<workspace>/joshua_os/memory_lance` from the active workspace and **fails closed** when the project has no index — it never borrows another project's memory.

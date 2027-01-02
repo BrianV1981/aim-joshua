@@ -55,5 +55,13 @@ EXTRA_ARGS=()
 [ -n "${AIM_HOME_OVERRIDE:-}" ] && EXTRA_ARGS+=("--home" "$AIM_HOME_OVERRIDE")
 [ "${AIM_SKIP_SHELL_RC:-0}" = "1" ] && EXTRA_ARGS+=("--skip-shell-rc")
 
-python3 "$SOURCE_ROOT/joshua_os/.aim_core/bootstrap_install.py" \
-    --mode clean --source "$SOURCE_ROOT" --target "$CURRENT_DIR" "${EXTRA_ARGS[@]}"
+if [ "$#" -gt 0 ]; then
+    python3 "$SOURCE_ROOT/joshua_os/.aim_core/bootstrap_install.py" \
+        --source "$SOURCE_ROOT" --target "$CURRENT_DIR" "${EXTRA_ARGS[@]}" "$@"
+elif [ -t 1 ] && [ "${AIM_HEADLESS:-0}" != "1" ] && [ -z "${CI:-}" ] && [ -z "${AIM_INSTALL_MODE:-}" ] && [ -r /dev/tty ]; then
+    python3 "$SOURCE_ROOT/joshua_os/.aim_core/bootstrap_install.py" \
+        --wizard --source "$SOURCE_ROOT" --target "$CURRENT_DIR" "${EXTRA_ARGS[@]}" < /dev/tty
+else
+    python3 "$SOURCE_ROOT/joshua_os/.aim_core/bootstrap_install.py" \
+        --mode clean --source "$SOURCE_ROOT" --target "$CURRENT_DIR" "${EXTRA_ARGS[@]}"
+fi

@@ -1424,6 +1424,13 @@ def prune_developer_docs_for_vessel_seat(
 ) -> List[str]:
     """Remove developer-only GitOps manuals from a Vessel seat, write `VESSEL_OS.md`, and install Vessel-clean `README.md` + `BOOTSTRAP.md` (#210, #213)."""
     os_root = Path(os_dir)
+    if os_root.is_dir():
+        try:
+            from mode_switcher import stash_developer_docs_vault
+
+            stash_developer_docs_vault(os_root)
+        except Exception:
+            pass
     docs_dir = os_root / "joshua_os_docs"
     removed: List[str] = []
     vessel_os_text = ""
