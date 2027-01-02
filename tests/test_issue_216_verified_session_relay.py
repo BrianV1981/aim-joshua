@@ -487,8 +487,24 @@ def test_unmocked_cli_rename_http_and_sqlite_and_desktop_create_and_vessel_mode(
             "ANTIGRAVITY_CONVERSATION_ID": "conv-out-555",
             "ANTIGRAVITY_PROJECT_ID": "proj-vessel",
         }
-        r_relay = subprocess.run(
+        r_blocked_vessel = subprocess.run(
             [sys.executable, cli_script, "relay", "--skip-seal", "--json"],
+            cwd=str(seat),
+            env=cs_env,
+            capture_output=True,
+            encoding="utf-8",
+            text=True,
+            timeout=30,
+        )
+        assert r_blocked_vessel.returncode == 2, "Vessel API seats must reject ./aim relay by default (#217)"
+        blocked_out = json.loads(r_blocked_vessel.stdout)
+        assert blocked_out["ok"] is False
+        assert blocked_out["code"] == "API_PIPELINE_PROTECTED"
+        assert "BatonRelayStore" in blocked_out["error"]
+
+        # Explicit `--allow-oauth-vessel` opt-in permits an OAuth CLI inside a Vessel directory
+        r_relay = subprocess.run(
+            [sys.executable, cli_script, "relay", "--allow-oauth-vessel", "--skip-seal", "--json"],
             cwd=str(seat),
             env=cs_env,
             capture_output=True,

@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Verified 5-stage in-place session relay, Turn-1 HANDOFF pinning, and ticket-tagged session renamer (#216).
+"""Verified 5-stage in-place OAuth-TUI session relay, Turn-1 HANDOFF pinning, and ticket-tagged session renamer (#216, #217).
 
 Replaces fragile multi-session tmux resurrection and binary SQLite protobuf hacks with a fail-closed,
-auditable state machine (`./aim relay {run|status|rename}`) operable in both Developer GitOps Mode and
-Auto Memory (`--mode vessel`) Mode across OAuth CLI/IDE harnesses (`agy`, `claude`, `codex`, `grok`, `opencode`):
+auditable state machine (`./aim relay {run|status|rename}`) strictly scoped to locked OAuth CLI/IDE
+harnesses (`agy`, `claude`, `codex`, `grok`). API-native harnesses (`opencode`) and Autopilot API seats
+(`--mode vessel` / `BatonRelayStore` `prepare_baton_handoff`) keep their pure native API pipeline untouched
+and fail closed (`rc=2` `API_PIPELINE_PROTECTED`) if `aim relay` is invoked against them:
 
-- Stage 1 (Synchronous Pre-Flight Gate): Validates `HANDOFF.md` & context budgets (`--compact-if-needed`),
-  seals outgoing transcript via `*-blackbox`, renames the outgoing session with ticket numbers via
-  loopback-verified `ConversationService/UpdateConversation` (or SQLite fallback), blocks raw-shell
-  foreground panes (`bash`/`zsh`/`pwsh`) fail-closed (`rc=2`), acquires `relay.lock`, writes `PENDING`
-  receipt (`joshua_os/archive/relay/last_relay.json`), and spawns the detached stage-2 supervisor
-  (passing CSRF tokens strictly via child process memory, never persisted to disk).
+- Stage 1 (Synchronous Pre-Flight Gate): Enforces the Two-Lane API protection boundary (`rc=2` on `opencode`
+  and `--mode vessel` seats unless `--allow-oauth-vessel` is explicitly passed for an OAuth CLI), validates
+  `HANDOFF.md` & context budgets, seals outgoing transcript via `*-blackbox`, renames the outgoing session
+  with ticket numbers via loopback-verified `ConversationService/UpdateConversation` (or SQLite fallback),
+  blocks raw-shell foreground panes (`bash`/`zsh`/`pwsh`) fail-closed (`rc=2`), acquires `relay.lock`,
+  writes `PENDING` receipt (`joshua_os/archive/relay/last_relay.json`), and spawns the detached stage-2
+  supervisor (passing CSRF tokens strictly via child process memory, never persisted to disk).
 - Stage 2 (Dual API + TUI Idle Proof): Polls `ConversationService` `runState == "RUN_STATE_IDLE"` (on `agy`)
   and `tmux capture-pane` busy indicators until 2 consecutive idle checks pass (aborting safely with
   `FAILED_IDLE_TIMEOUT` if exceeded).
 - Stage 3 (Verified Session Reset): Sends harness-matched reset (`/new` or `/clear`) via named tmux buffer +
   `Enter`, verifying a new `conversationId` or cleared viewport with bounded retries and aborting with
   `FAILED_RESET_UNVERIFIED` before ever pasting into a stale session.
-- Stage 4 (Verified Turn-1 Pin & Submission Retry): Pastes `HANDOFF.md` (+ `profile.md` in Auto Memory Mode +
-  compact 10-line Pinned Mission Digest directive) via named bracketed paste + `Enter`, verifying transition
-  into active execution with bounded `Enter` retries if `[Pasted text]` remains unsubmitted in the composer.
+- Stage 4 (Verified Turn-1 Pin & Submission Retry): Pastes `HANDOFF.md` (+ compact 10-line Pinned Mission
+  Digest directive) via named bracketed paste + `Enter`, verifying transition into active execution with
+  bounded `Enter` retries if `[Pasted text]` remains unsubmitted in the composer.
 - Stage 5 (Incoming Ticket Rename & Audit Receipt): Titles the newly spawned session with the incoming ticket
   mission and records a `COMPLETED` receipt inspectable via `./aim relay status [--json]`.
 """
@@ -84,10 +87,12 @@ RAW_SHELL_COMMANDS = frozenset(
     }
 )
 
+OAUTH_TUI_HARNESSES = frozenset({"agy", "claude", "codex", "grok"})
+API_NATIVE_HARNESSES = frozenset({"opencode"})
+
 HARNESS_RESET_COMMANDS: Dict[str, str] = {
     "agy": "/new",
     "codex": "/new",
-    "opencode": "/new",
     "claude": "/clear",
     "grok": "/clear",
 }
@@ -1106,7 +1111,6 @@ def _run_blackbox_seal(
         "agy": "agy-blackbox",
         "grok": "grok-blackbox",
         "codex": "codex-blackbox",
-        "opencode": "opencode-blackbox",
     }
     subcmd = subcmd_map.get(harness)
     if not subcmd:
@@ -1132,11 +1136,49 @@ def _run_blackbox_seal(
     return {"ok": True, "subcommand": subcmd, "session_id": session_id}
 
 
+def _enforce_oauth_tui_lane_guard(
+    *,
+    resolved_harness: str,
+    auto_mem: bool,
+    allow_oauth_vessel: bool,
+    workspace_dir: Path,
+) -> None:
+    """Protect pure API / OpenCode / BatonRelayStore pipelines from tmux TUI scripting (#217)."""
+    norm = (resolved_harness or "").strip().lower()
+    if norm in API_NATIVE_HARNESSES:
+        raise RelayError(
+            "API_PIPELINE_PROTECTED",
+            f"Refusing tmux TUI relay on API-native harness '{norm}'. OpenCode and direct API runtimes use "
+            "native API session/prompt control (and BatonRelayStore 'prepare_baton_handoff' in Vessel seats) "
+            "without tmux screen-scraping.",
+            exit_code=2,
+            details={"harness": norm, "lane": "api_native", "workspace_dir": str(workspace_dir)},
+        )
+    if norm and norm != "auto" and norm not in OAUTH_TUI_HARNESSES:
+        raise RelayError(
+            "UNSUPPORTED_RELAY_HARNESS",
+            f"Unsupported relay harness '{norm}'. './aim relay' is strictly scoped to locked OAuth TUI "
+            f"harnesses ({', '.join(sorted(OAUTH_TUI_HARNESSES))}).",
+            exit_code=2,
+            details={"harness": norm, "allowed_harnesses": sorted(OAUTH_TUI_HARNESSES)},
+        )
+    if auto_mem and not allow_oauth_vessel:
+        raise RelayError(
+            "API_PIPELINE_PROTECTED",
+            "Refusing tmux TUI relay inside an Auto Memory / Vessel Mode (--mode vessel) seat: Vessel seats "
+            "use the native SQLite WAL BatonRelayStore ('prepare_baton_handoff') API rollover pipeline. "
+            "Pass --allow-oauth-vessel only when explicitly rotating a locked OAuth TUI CLI inside a Vessel workspace.",
+            exit_code=2,
+            details={"auto_memory": True, "lane": "vessel_api", "workspace_dir": str(workspace_dir)},
+        )
+
+
 def prepare_and_launch_relay(
     workspace_dir: Path | str,
     *,
     tmux_target: Optional[str] = None,
     harness: str = "auto",
+    allow_oauth_vessel: bool = False,
     session_id: Optional[str] = None,
     outgoing_title: Optional[str] = None,
     incoming_title: Optional[str] = None,
@@ -1163,6 +1205,23 @@ def prepare_and_launch_relay(
     if not (os_dir / ".aim_core").is_dir():
         raise RelayError("NOT_JOSHUA_WORKSPACE", f"Missing joshua_os/.aim_core in {root}", exit_code=2)
 
+    auto_mem = is_vessel_workspace(root)
+    req_harness = (harness or "auto").strip().lower()
+    if req_harness != "auto":
+        _enforce_oauth_tui_lane_guard(
+            resolved_harness=req_harness,
+            auto_mem=auto_mem,
+            allow_oauth_vessel=allow_oauth_vessel,
+            workspace_dir=root,
+        )
+    elif auto_mem and not allow_oauth_vessel:
+        _enforce_oauth_tui_lane_guard(
+            resolved_harness="auto",
+            auto_mem=auto_mem,
+            allow_oauth_vessel=allow_oauth_vessel,
+            workspace_dir=root,
+        )
+
     h_path = Path(handoff_path).resolve() if handoff_path else (root / "HANDOFF.md")
     if h_path.is_symlink():
         raise RelayError("SYMLINK_REJECTED", f"Refusing symlinked HANDOFF.md: {h_path}", exit_code=2)
@@ -1173,10 +1232,49 @@ def prepare_and_launch_relay(
             exit_code=1,
         )
 
-    # Context-budget check & optional deterministic auto-compaction
-    auto_mem = is_vessel_workspace(root)
+    raw_handoff_check = h_path.read_text(encoding="utf-8", errors="replace")
+    if len(raw_handoff_check.strip()) < 40:
+        raise RelayError(
+            "EMPTY_HANDOFF",
+            f"HANDOFF.md at {h_path} is empty or truncated (<40 chars); refusing to wipe active session.",
+            exit_code=1,
+        )
+
+    # Determine transport: in-place `tmux` pane (OAuth TUI harnesses) vs `ConversationService` CreateConversation fallback
+    raw_tmux_target = (tmux_target or eff_env.get("TMUX_PANE") or "").strip()
+    client = cs_client if cs_client is not None else ConversationServiceClient.from_env(eff_env)
+
+    transport = "tmux"
+    pane_meta: Dict[str, str] = {}
+    if raw_tmux_target:
+        if run_tmux_fn is _default_run_tmux and shutil.which(tmux_bin) is None:
+            raise RelayError("TMUX_NOT_INSTALLED", f"'{tmux_bin}' binary not found on PATH.", exit_code=2)
+        pane_meta = inspect_tmux_pane(raw_tmux_target, tmux_bin=tmux_bin, run_fn=run_tmux_fn)
+    elif client is not None:
+        transport = "conversation_service_create"
+    else:
+        raise RelayError(
+            "NO_RELAY_TRANSPORT",
+            "Neither TMUX_PANE / --tmux-target nor ANTIGRAVITY_LS_ADDRESS ConversationService is active. "
+            "Pass --tmux-target =<session>: or run inside an active tmux / Antigravity session.",
+            exit_code=2,
+        )
+
+    resolved_harness = (
+        detect_harness_from_command(pane_meta.get("pane_cmd", ""), env=eff_env)
+        if req_harness == "auto"
+        else req_harness
+    )
+    _enforce_oauth_tui_lane_guard(
+        resolved_harness=resolved_harness,
+        auto_mem=auto_mem,
+        allow_oauth_vessel=allow_oauth_vessel,
+        workspace_dir=root,
+    )
+
+    # Context-budget check & optional deterministic auto-compaction (never mutates during --dry-run)
     compacted_info: Optional[Dict[str, Any]] = None
-    if compact_if_needed and h_path == (root / "HANDOFF.md"):
+    if compact_if_needed and not dry_run and h_path == (root / "HANDOFF.md"):
         try:
             from context_budget import (
                 compact_vessel_seat_files,
@@ -1211,32 +1309,6 @@ def prepare_and_launch_relay(
     final_out_title = (outgoing_title or derived["outgoing_title"]).strip()[:120]
     final_in_title = (incoming_title or derived["incoming_title"]).strip()[:120]
     resolved_sid = (session_id or eff_env.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
-
-    # Determine transport: in-place `tmux` pane (preferred across all harnesses) vs `ConversationService` CreateConversation fallback
-    raw_tmux_target = (tmux_target or eff_env.get("TMUX_PANE") or "").strip()
-    client = cs_client if cs_client is not None else ConversationServiceClient.from_env(eff_env)
-
-    transport = "tmux"
-    pane_meta: Dict[str, str] = {}
-    if raw_tmux_target:
-        if run_tmux_fn is _default_run_tmux and shutil.which(tmux_bin) is None:
-            raise RelayError("TMUX_NOT_INSTALLED", f"'{tmux_bin}' binary not found on PATH.", exit_code=2)
-        pane_meta = inspect_tmux_pane(raw_tmux_target, tmux_bin=tmux_bin, run_fn=run_tmux_fn)
-    elif client is not None:
-        transport = "conversation_service_create"
-    else:
-        raise RelayError(
-            "NO_RELAY_TRANSPORT",
-            "Neither TMUX_PANE / --tmux-target nor ANTIGRAVITY_LS_ADDRESS ConversationService is active. "
-            "Pass --tmux-target =<session>: or run inside an active tmux / Antigravity session.",
-            exit_code=2,
-        )
-
-    resolved_harness = (
-        detect_harness_from_command(pane_meta.get("pane_cmd", ""), env=eff_env)
-        if harness == "auto"
-        else harness.strip().lower()
-    )
     pinned_payload = build_pinned_turn1_payload(
         handoff_text,
         profile_text=profile_text,
@@ -1452,9 +1524,14 @@ def _add_run_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--tmux-target", default=None, help="Explicit tmux pane/session target (defaults to $TMUX_PANE)")
     p.add_argument(
         "--harness",
-        choices=("auto", "agy", "claude", "codex", "grok", "opencode"),
+        choices=("auto", "agy", "claude", "codex", "grok"),
         default="auto",
-        help="Active CLI harness (default: auto-detected from foreground pane command)",
+        help="Locked OAuth CLI harness (default: auto-detected; API-native 'opencode' is blocked fail-closed)",
+    )
+    p.add_argument(
+        "--allow-oauth-vessel",
+        action="store_true",
+        help="Explicit opt-in when rotating a locked OAuth TUI CLI inside an Auto Memory (--mode vessel) workspace",
     )
     p.add_argument("--session-id", default=None, help="Outgoing conversation UUID")
     p.add_argument("--title", default=None, help="Explicit ticket-tagged title for outgoing session")
@@ -1532,6 +1609,7 @@ def execute_relay_args(args: argparse.Namespace, *, default_workspace: str) -> i
             ws_dir,
             tmux_target=getattr(args, "tmux_target", None),
             harness=getattr(args, "harness", "auto"),
+            allow_oauth_vessel=bool(getattr(args, "allow_oauth_vessel", False)),
             session_id=getattr(args, "session_id", None),
             outgoing_title=getattr(args, "title", None),
             incoming_title=getattr(args, "next_title", None),
