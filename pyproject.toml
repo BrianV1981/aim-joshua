@@ -74,6 +74,7 @@ py-modules = [
     "cli_memory",
     "cli_vault",
     "config_utils",
+    "context_budget",
     "extract_signal",
     "handoff_pulse_generator",
     "heartbeat",

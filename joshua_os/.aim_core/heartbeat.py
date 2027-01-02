@@ -111,11 +111,38 @@ def check_memory_wiki() -> bool:
     return True
 
 
+def check_context_budgets() -> bool:
+    try:
+        from context_budget import inspect_context_budgets
+
+        report = inspect_context_budgets(PROJECT_ROOT)
+        if report["within_budget"]:
+            print_status(
+                "Context Budgets",
+                "PASS",
+                f"Lean ({report['total_prompt_bytes'] / 1024.0:.1f} KB / ~{report['total_prompt_tokens']:,} tokens)",
+            )
+        else:
+            over = ", ".join(
+                f"{k} ({report['files'][k]['bytes'] / 1024.0:.1f} KB)"
+                for k in report["over_budget_files"]
+            )
+            print_status(
+                "Context Budgets",
+                "WARN",
+                f"Over budget: {over} — run './aim compact-handoff'.",
+            )
+    except Exception:
+        pass
+    return True
+
+
 def main() -> int:
     print("\n--- A.I.M. SYSTEM HEALTH CHECK ---")
     ok_lance = check_lancedb()
     ok_hist = check_history_db()
     check_memory_wiki()
+    check_context_budgets()
     print("-" * 34 + "\n")
     return 0 if (ok_lance and ok_hist) else 1
 

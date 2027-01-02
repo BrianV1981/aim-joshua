@@ -342,6 +342,92 @@ def cmd_seat_backup(args):
         sys.exit(rc)
 
 
+def cmd_compact_handoff(args):
+    """Deterministically vault a verbatim SHA-256 snapshot and compact HANDOFF.md within context budgets (#214)."""
+    try:
+        from context_budget import (
+            compact_vessel_seat_files,
+            compact_workspace_handoff,
+            detect_workspace_mode,
+            inspect_context_budgets,
+        )
+    except ImportError as exc:
+        print(f"[ERROR] context_budget module unavailable: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    max_bytes = int(args.max_kb * 1024) if getattr(args, "max_kb", None) else None
+    if getattr(args, "check", False):
+        report = inspect_context_budgets(BASE_DIR, max_handoff_bytes=max_bytes)
+        if getattr(args, "json", False):
+            print(json.dumps(report, indent=2))
+        elif report["within_budget"]:
+            print(
+                f"[OK] Context budgets healthy ({report['total_prompt_bytes'] / 1024.0:.1f} KB / "
+                f"~{report['total_prompt_tokens']:,} tokens)."
+            )
+        else:
+            print(
+                f"[WARN] Context budget exceeded: {', '.join(report['over_budget_files'])}. "
+                "Run './aim compact-handoff' to vault a verbatim snapshot and compact.",
+                file=sys.stderr,
+            )
+        sys.exit(0 if report["within_budget"] else 1)
+
+    mode = detect_workspace_mode(BASE_DIR)
+    explicit_path = getattr(args, "path", None)
+    if mode == "vessel" and not explicit_path:
+        v_report = compact_vessel_seat_files(
+            BASE_DIR,
+            max_handoff_bytes=max_bytes,
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(v_report, indent=2))
+        else:
+            if not v_report["actions"]:
+                print("[OK] Vessel seat files are already within context budgets.")
+            else:
+                for act in v_report["actions"]:
+                    print(
+                        f"[COMPACTED] {act['file']}: {act['before_bytes']:,} -> {act['after_bytes']:,} bytes"
+                        + (f" (snapshot: {act.get('snapshot_path')})" if act.get("snapshot_path") else "")
+                    )
+        sys.exit(0 if v_report["within_budget"] else 1)
+
+    try:
+        result = compact_workspace_handoff(
+            BASE_DIR,
+            handoff_path=explicit_path,
+            keep_recent_rows=int(getattr(args, "keep_recent", 4)),
+            max_bytes=max_bytes,
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
+    except Exception as exc:
+        print(f"[ERROR] Handoff compaction failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2))
+    else:
+        if not result["compacted"]:
+            print(
+                f"[OK] HANDOFF.md is already compact ({result['after_bytes'] / 1024.0:.1f} KB / "
+                f"~{result['after_tokens_est']:,} tokens)."
+            )
+        else:
+            prefix = "[DRY-RUN]" if result["dry_run"] else "[COMPACTED]"
+            print(
+                f"{prefix} HANDOFF.md: {result['before_bytes'] / 1024.0:.1f} KB (~{result['before_tokens_est']:,} tokens) "
+                f"-> {result['after_bytes'] / 1024.0:.1f} KB (~{result['after_tokens_est']:,} tokens)"
+            )
+            if result.get("snapshot_path"):
+                print(f"  Verbatim SHA-256 snapshot vaulted at: {result['snapshot_path']}")
+            if not result["within_budget"] and result.get("remaining_over_budget_reason"):
+                print(
+                    "  [NOTE] §0 history is compacted; Sections §1-§9 prose was preserved intact and exceeds --max-kb."
+                )
+
+
 def cmd_projects(args):
     """GitHub Projects (kanban) GitOps — thin wrapper over aim_projects.py / gh project."""
     from aim_projects import main as projects_main
@@ -1985,7 +2071,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     vessel_parser = subparsers.add_parser(
         "vessel",
-        help="Manage Autopilot ('Easy Mode') Vessel seats: init | status | doctor | search | backup (#208, #210)",
+        help="Manage Autopilot ('Easy Mode') Vessel seats: init | status | doctor | search | compact | backup (#208, #210, #214)",
     )
     vessel_sub = vessel_parser.add_subparsers(dest="vessel_command")
     try:
@@ -1994,6 +2080,17 @@ def build_parser() -> argparse.ArgumentParser:
         configure_vessel_subparsers(vessel_sub, default_seat=BASE_DIR)
     except ImportError as exc:
         log_swallowed("aim_cli.build_parser.aim_vessel", exc)
+
+    compact_ho_parser = subparsers.add_parser(
+        "compact-handoff",
+        help="Vault a verbatim SHA-256 snapshot and compact HANDOFF.md within context budgets (#214)",
+    )
+    compact_ho_parser.add_argument("--path", default=None, help="Optional explicit HANDOFF.md path")
+    compact_ho_parser.add_argument("--keep-recent", type=int, default=4, help="Recent §0 rows to keep verbatim (default 4)")
+    compact_ho_parser.add_argument("--max-kb", type=int, default=None, help="Target byte budget in KiB (default 16 dev / 12 vessel)")
+    compact_ho_parser.add_argument("--check", action="store_true", help="Exit 1 if prompt/handoff files exceed budget")
+    compact_ho_parser.add_argument("--dry-run", action="store_true", help="Preview compaction savings without writing")
+    compact_ho_parser.add_argument("--json", action="store_true", help="Emit structured JSON output")
 
     seat_backup_parser = subparsers.add_parser(
         "seat-backup",
@@ -2358,6 +2455,7 @@ COMMAND_HANDLERS = {
     "health": cmd_health,
     "demo": cmd_demo,
     "vessel": cmd_vessel,
+    "compact-handoff": cmd_compact_handoff,
     "seat-backup": cmd_seat_backup,
     "bug": cmd_bug,
     "bug-operator": cmd_bug_operator,

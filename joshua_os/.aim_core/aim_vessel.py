@@ -45,6 +45,20 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from blackbox_vault import harden_sensitive_path, redact_secrets, sanitize_fts5_query
+from context_budget import (
+    DEFAULT_VESSEL_MAX_HANDOFF_BYTES,
+    DEFAULT_VESSEL_MAX_PROFILE_BYTES,
+    DEFAULT_VESSEL_MAX_WIKI_LOG_BYTES,
+    DEFAULT_VESSEL_MAX_WIKI_LOG_ENTRIES,
+    compact_vessel_seat_files,
+    default_snapshot_dir,
+    inspect_context_budgets,
+    render_bounded_vessel_handoff,
+    rotate_wiki_log_markdown,
+    truncate_on_boundary,
+    utf8_len,
+    vault_verbatim_snapshot,
+)
 
 DEFAULT_MODEL_CONTEXT_WINDOW = 1_000_000
 DEFAULT_HANDOFF_WARN_TOKENS = 300_000
@@ -163,6 +177,21 @@ class VesselConfig:
             "AIM_VESSEL_HANDOFF_CLIFF_TOKENS", DEFAULT_HANDOFF_CLIFF_TOKENS, 1_000
         )
     )
+    max_handoff_bytes: int = field(
+        default_factory=lambda: _env_int(
+            "AIM_VESSEL_MAX_HANDOFF_BYTES", DEFAULT_VESSEL_MAX_HANDOFF_BYTES, 2_048
+        )
+    )
+    max_profile_bytes: int = field(
+        default_factory=lambda: _env_int(
+            "AIM_VESSEL_MAX_PROFILE_BYTES", DEFAULT_VESSEL_MAX_PROFILE_BYTES, 1_024
+        )
+    )
+    max_wiki_log_entries: int = field(
+        default_factory=lambda: _env_int(
+            "AIM_VESSEL_MAX_WIKI_LOG_ENTRIES", DEFAULT_VESSEL_MAX_WIKI_LOG_ENTRIES, 5
+        )
+    )
     two_tier_autonomy: bool = True
     inbound_email_enabled: bool = False
     inbound_email_max_hops: int = 1
@@ -239,6 +268,7 @@ class BatonRelayStore:
         context_window: int = DEFAULT_MODEL_CONTEXT_WINDOW,
         warn_tokens: int = DEFAULT_HANDOFF_WARN_TOKENS,
         cliff_tokens: int = DEFAULT_HANDOFF_CLIFF_TOKENS,
+        max_handoff_bytes: int = DEFAULT_VESSEL_MAX_HANDOFF_BYTES,
         operator_id: str = "local",
         seat_email: str = "",
         preserve_group_acl: Optional[bool] = None,
@@ -249,6 +279,7 @@ class BatonRelayStore:
         self.context_window = context_window
         self.warn_tokens = warn_tokens
         self.cliff_tokens = cliff_tokens
+        self.max_handoff_bytes = max(2_048, int(max_handoff_bytes))
         self.operator_id = operator_id or "local"
         self.seat_email = seat_email or ""
         self.preserve_group_acl = preserve_group_acl
@@ -702,6 +733,18 @@ class BatonRelayStore:
                     handoff_summary=handoff_md,
                 )
 
+        if self.handoff_path.is_file() and not self.handoff_path.is_symlink() and self.handoff_path.stat().st_size > 0:
+            try:
+                snap_dir = default_snapshot_dir(self.handoff_path.parent, mode="vessel")
+                vault_verbatim_snapshot(
+                    self.handoff_path,
+                    snapshot_dir=snap_dir,
+                    label=f"HANDOFF_gen{cur_num}",
+                    preserve_group_acl=self.preserve_group_acl,
+                )
+            except Exception:
+                pass
+
         _atomic_write_text(self.handoff_path, handoff_md, preserve_group_acl=self.preserve_group_acl)
         pending_payload = {
             "sealed_generation": cur_num,
@@ -740,21 +783,21 @@ class BatonRelayStore:
         next_steps: str,
         verbatim_last_reply: str,
     ) -> str:
-        handoff_md = (
+        header_md = (
             f"# Baton Handoff — GEN #{cur_num} -> GEN #{next_num}\n\n"
             f"> **Sealed:** `{now_iso}` · **Sealed Tokens:** `{sealed_tokens:,}`\n"
-            f"> **Policy:** Warn at `{self.warn_tokens:,}` · Hard Cliff at `{self.cliff_tokens:,}`\n\n"
-            f"## Active Objectives\n{active_objectives.strip() or '- None recorded.'}\n\n"
-            f"## Key Facts & Entities\n{key_facts.strip() or '- None recorded.'}\n\n"
-            f"## Insights & Guardrails\n{insights_and_traps.strip() or '- None recorded.'}\n\n"
-            f"## Pending Next Steps\n{next_steps.strip() or '- Ready for next operator request.'}\n"
+            f"> **Policy:** Warn at `{self.warn_tokens:,}` · Hard Cliff at `{self.cliff_tokens:,}` · "
+            f"Budget `<= {self.max_handoff_bytes // 1024} KB`\n"
         )
-        if verbatim_last_reply.strip():
-            handoff_md += (
-                "\n## Prior Generation Final Reply (Verbatim Carry-Over)\n"
-                f"{verbatim_last_reply.strip()}\n"
-            )
-        return handoff_md
+        return render_bounded_vessel_handoff(
+            header_md=header_md,
+            active_objectives=active_objectives,
+            key_facts=key_facts,
+            insights_and_traps=insights_and_traps,
+            next_steps=next_steps,
+            verbatim_last_reply=verbatim_last_reply,
+            max_bytes=self.max_handoff_bytes,
+        )
 
     def search_conversation_history(self, query: str, *, limit: int = 8) -> List[Dict[str, Any]]:
         """Full-text search across ALL sealed and active generations via sanitized FTS5."""
@@ -858,17 +901,24 @@ class VesselMemory:
         seat_dir: Path | str,
         *,
         preserve_group_acl: Optional[bool] = None,
+        max_profile_bytes: int = DEFAULT_VESSEL_MAX_PROFILE_BYTES,
+        max_wiki_log_entries: int = DEFAULT_VESSEL_MAX_WIKI_LOG_ENTRIES,
+        max_wiki_log_bytes: int = DEFAULT_VESSEL_MAX_WIKI_LOG_BYTES,
     ) -> None:
         raw_seat = Path(seat_dir)
         if raw_seat.is_symlink():
             raise PermissionError(f"Symlinked Vessel seat root rejected: {raw_seat}")
         self.seat_dir = raw_seat.resolve()
         self.preserve_group_acl = preserve_group_acl
+        self.max_profile_bytes = max(1_024, int(max_profile_bytes))
+        self.max_wiki_log_entries = max(1, int(max_wiki_log_entries))
+        self.max_wiki_log_bytes = max(1_024, int(max_wiki_log_bytes))
         self.profile_path = self.seat_dir / "profile.md"
         self.wiki_dir = self.seat_dir / "memory-wiki"
         self.pages_dir = self.wiki_dir / "pages"
         self.index_path = self.wiki_dir / "index.md"
         self.log_path = self.wiki_dir / "log.md"
+        self.log_archive_path = self.wiki_dir / "log_archive.md"
 
     def _ensure_within_seat(self, target: Path) -> Path:
         """Reject parent escapes, in-seat symlink components, and resolved escapes out of `seat_dir` (JOSH-045)."""
@@ -916,21 +966,28 @@ class VesselMemory:
         exclusions: str = "",
     ) -> Dict[str, Any]:
         self._ensure_within_seat(self.profile_path)
+        field_budget = max(180, (self.max_profile_bytes - 320) // 3)
+        clean_focus = truncate_on_boundary(redact_secrets(focus.strip()), field_budget, suffix=" ...")
+        clean_prefs = truncate_on_boundary(redact_secrets(preferences.strip()), field_budget, suffix=" ...")
+        clean_excl = truncate_on_boundary(redact_secrets(exclusions.strip()), field_budget, suffix=" ...")
         lines = [
             "# Operator Profile",
             "",
             f"> **Updated:** `{_utc_stamp()}`",
             "",
-            f"- **Operator Name:** {redact_secrets(operator_name.strip()) or '(not set)'}",
-            f"- **Operator Email:** {redact_secrets(operator_email.strip()) or '(not set)'}",
-            f"- **Primary Focus / Domain:** {redact_secrets(focus.strip()) or '(not set)'}",
-            f"- **Communication & Style Preferences:** {redact_secrets(preferences.strip()) or '(default concise)'}",
-            f"- **Exclusions / Boundaries:** {redact_secrets(exclusions.strip()) or '(none specified)'}",
+            f"- **Operator Name:** {truncate_on_boundary(redact_secrets(operator_name.strip()), 120) or '(not set)'}",
+            f"- **Operator Email:** {truncate_on_boundary(redact_secrets(operator_email.strip()), 160) or '(not set)'}",
+            f"- **Primary Focus / Domain:** {clean_focus or '(not set)'}",
+            f"- **Communication & Style Preferences:** {clean_prefs or '(default concise)'}",
+            f"- **Exclusions / Boundaries:** {clean_excl or '(none specified)'}",
             "",
         ]
+        rendered_profile = "\n".join(lines)
+        if utf8_len(rendered_profile) > self.max_profile_bytes:
+            rendered_profile = truncate_on_boundary(rendered_profile, self.max_profile_bytes - 2) + "\n"
         _atomic_write_text(
             self.profile_path,
-            "\n".join(lines),
+            rendered_profile,
             preserve_group_acl=self.preserve_group_acl,
         )
         return {"saved": True, "path": str(self.profile_path)}
@@ -967,7 +1024,26 @@ class VesselMemory:
             else "# Memory Wiki Consolidation Log\n\n"
         )
         entry = f"- **{_utc_stamp()} — `pages/{slug}.md`:** {clean_summary}\n"
-        _atomic_write_text(self.log_path, existing_log + entry, preserve_group_acl=self.preserve_group_acl)
+        combined_log = existing_log + entry
+        existing_arch = (
+            self._read_regular_utf8(self.log_archive_path)
+            if (self.log_archive_path.is_symlink() or self.log_archive_path.exists())
+            else ""
+        )
+        active_log, rotated_arch = rotate_wiki_log_markdown(
+            combined_log,
+            existing_arch,
+            max_entries=self.max_wiki_log_entries,
+            max_bytes=self.max_wiki_log_bytes,
+        )
+        if rotated_arch is not None:
+            self._ensure_within_seat(self.log_archive_path)
+            _atomic_write_text(
+                self.log_archive_path,
+                rotated_arch,
+                preserve_group_acl=self.preserve_group_acl,
+            )
+        _atomic_write_text(self.log_path, active_log, preserve_group_acl=self.preserve_group_acl)
 
         return {
             "page": f"pages/{slug}.md",
@@ -1707,9 +1783,16 @@ def _cmd_status(args: argparse.Namespace) -> int:
         context_window=cfg.model_context_window,
         warn_tokens=cfg.handoff_warn_tokens,
         cliff_tokens=cfg.handoff_cliff_tokens,
+        max_handoff_bytes=cfg.max_handoff_bytes,
         preserve_group_acl=cfg.preserve_group_acl,
     )
-    mem = VesselMemory(seat, preserve_group_acl=cfg.preserve_group_acl)
+    mem = VesselMemory(
+        seat,
+        preserve_group_acl=cfg.preserve_group_acl,
+        max_profile_bytes=cfg.max_profile_bytes,
+        max_wiki_log_entries=cfg.max_wiki_log_entries,
+    )
+    ctx_budget = inspect_context_budgets(seat, mode="vessel", max_handoff_bytes=cfg.max_handoff_bytes)
     payload = {
         "vessel_version": get_vessel_version(),
         "seat_dir": str(seat),
@@ -1720,6 +1803,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
         "wiki_pages": mem.list_pages(),
         "has_profile": mem.profile_path.is_file(),
         "has_handoff_md": baton.handoff_path.is_file(),
+        "context_budget": ctx_budget,
     }
     if args.as_json:
         print(json.dumps(payload, indent=2))
@@ -1732,7 +1816,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
         )
         print(
             f"Memory: profile.md={'OK' if payload['has_profile'] else 'MISSING'} | "
-            f"wiki pages={len(payload['wiki_pages'])}"
+            f"wiki pages={len(payload['wiki_pages'])} | "
+            f"prompt budget={'OK' if ctx_budget['within_budget'] else 'OVER (' + ', '.join(ctx_budget['over_budget_files']) + ')'}"
         )
     return 0
 
@@ -1740,6 +1825,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
 def _cmd_doctor(args: argparse.Namespace) -> int:
     raw_path = getattr(args, "path", None) or getattr(args, "default_seat", None) or "."
     seat = Path(raw_path).resolve()
+    cfg = VesselConfig.load(seat / "config" / "vessel.json")
     required = [
         "AGENTS.md",
         "VESSEL.md",
@@ -1751,11 +1837,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         "conversations.db",
     ]
     missing = [rel for rel in required if not (seat / rel).exists()]
+    ctx_budget = inspect_context_budgets(seat, mode="vessel", max_handoff_bytes=cfg.max_handoff_bytes)
     checks = {
         "seat_dir": str(seat),
         "missing_files": missing,
         "bwrap_available": shutil.which("bwrap") is not None,
         "lancedb_installed": importlib.util.find_spec("lancedb") is not None,
+        "context_budget": ctx_budget,
         "ok": len(missing) == 0,
     }
     if args.as_json:
@@ -1767,9 +1855,43 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             f"[{'OK' if not missing else 'FAIL'}] Seat contract files"
             + (f" (missing: {', '.join(missing)})" if missing else "")
         )
+        if ctx_budget["within_budget"]:
+            print(f"[OK] Seat prompt & handoff budgets ({ctx_budget['total_prompt_bytes']:,} bytes)")
+        else:
+            print(
+                f"[WARN] Seat context budget exceeded ({', '.join(ctx_budget['over_budget_files'])}) — "
+                "run './aim vessel compact'"
+            )
         print(f"[{'OK' if checks['bwrap_available'] else 'INFO'}] Linux bwrap sandbox available: {checks['bwrap_available']}")
         print(f"[{'OK' if checks['lancedb_installed'] else 'INFO'}] LanceDB RAG engine installed: {checks['lancedb_installed']}")
     return 0 if checks["ok"] else 1
+
+
+def _cmd_compact(args: argparse.Namespace) -> int:
+    raw_path = getattr(args, "path", None) or getattr(args, "default_seat", None) or "."
+    seat = Path(raw_path).resolve()
+    cfg = VesselConfig.load(seat / "config" / "vessel.json")
+    max_h_bytes = int(args.max_kb * 1024) if getattr(args, "max_kb", None) else cfg.max_handoff_bytes
+    report = compact_vessel_seat_files(
+        seat,
+        max_handoff_bytes=max_h_bytes,
+        max_profile_bytes=cfg.max_profile_bytes,
+        max_wiki_log_entries=cfg.max_wiki_log_entries,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        preserve_group_acl=cfg.preserve_group_acl,
+    )
+    if args.as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        if not report["actions"]:
+            print(f"[OK] All Vessel seat files are already within budget ({seat}).")
+        else:
+            for act in report["actions"]:
+                print(
+                    f"[COMPACTED] {act['file']}: {act['before_bytes']:,} -> {act['after_bytes']:,} bytes"
+                    + (f" (snapshot: {act.get('snapshot_path')})" if act.get("snapshot_path") else "")
+                )
+    return 0 if report["within_budget"] else 1
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
@@ -1837,6 +1959,13 @@ def configure_vessel_subparsers(sub: Any, *, default_seat: Optional[str] = None)
     p_search.add_argument("--lancedb", action="store_true", help="Lazily enrich wiki hits with local LanceDB index if present.")
     p_search.add_argument("--json", action="store_true", dest="as_json")
     p_search.set_defaults(func=_cmd_search, default_seat=default_seat)
+
+    p_cmp = sub.add_parser("compact", help="Vault verbatim snapshots and trim oversized Vessel seat prompt/handoff files (#214).")
+    p_cmp.add_argument("path", nargs="?", default=None)
+    p_cmp.add_argument("--max-kb", type=int, default=None, help="Override HANDOFF.md budget ceiling in KiB (default 12).")
+    p_cmp.add_argument("--dry-run", action="store_true")
+    p_cmp.add_argument("--json", action="store_true", dest="as_json")
+    p_cmp.set_defaults(func=_cmd_compact, default_seat=default_seat)
 
     p_bak = sub.add_parser("backup", help="Create, verify, or restore encrypted SQLite-safe Vessel seat backups (#210).")
     bak_sub = p_bak.add_subparsers(dest="backup_command", required=True)

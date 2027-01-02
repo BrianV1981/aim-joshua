@@ -283,6 +283,35 @@ def run_doctor(argv=None):
         print("[WARNING] A-Mail mailbox missing (run 'aim-mail register <agent> ...')")
         warning_count += 1
 
+    # Prompt & Handoff Context-Budget Check (Issue #214)
+    project_root_dir = os.path.dirname(os.path.abspath(root_dir))
+    try:
+        core_dir = os.path.dirname(os.path.abspath(__file__))
+        if core_dir not in sys.path:
+            sys.path.insert(0, core_dir)
+        from context_budget import inspect_context_budgets
+
+        budget_report = inspect_context_budgets(project_root_dir)
+        if budget_report["within_budget"]:
+            print(
+                f"[OK] Context Budgets ({budget_report['total_prompt_bytes'] / 1024.0:.1f} KB / "
+                f"~{budget_report['total_prompt_tokens']:,} tokens)"
+            )
+        else:
+            over_details = []
+            for rel_f in budget_report["over_budget_files"]:
+                finfo = budget_report["files"].get(rel_f) or {}
+                over_details.append(
+                    f"{rel_f}: {finfo.get('bytes', 0) / 1024.0:.1f} KB > {finfo.get('limit_bytes', 0) / 1024.0:.1f} KB"
+                )
+            print(
+                f"[WARNING] Context budget exceeded ({'; '.join(over_details)}). "
+                "Run './aim compact-handoff' to vault a verbatim snapshot and trim rolling history."
+            )
+            warning_count += 1
+    except Exception:
+        pass
+
     # Embedding provider probe (Issue #173): the most common silent degradation.
     probe = probe_embedding_provider(timeout=args.timeout)
     label = f"{probe['provider']}:{probe['model']}"
