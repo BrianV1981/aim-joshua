@@ -132,7 +132,7 @@ def _atomic_write_text(
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_raw = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         if harden:
             harden_sensitive_path(tmp_raw, is_dir=False, preserve_group_acl=preserve_group_acl)

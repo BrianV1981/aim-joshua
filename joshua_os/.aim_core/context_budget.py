@@ -62,7 +62,7 @@ def utf8_len(text: str) -> int:
 
 def truncate_on_boundary(text: str, max_bytes: int, suffix: str = "") -> str:
     """Truncate `text` cleanly on a line or word boundary so UTF-8 bytes never exceed `max_bytes`."""
-    raw = text or ""
+    raw = (text or "").replace("\r\n", "\n")
     if max_bytes <= 0:
         return ""
     if utf8_len(raw) <= max_bytes:
@@ -103,7 +103,7 @@ def _atomic_write_utf8(
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_raw = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         if harden:
             harden_sensitive_path(tmp_raw, is_dir=False, preserve_group_acl=preserve_group_acl)
@@ -308,19 +308,19 @@ def inspect_context_budgets(
                 "over_budget": False,
             }
             continue
+        disk_bytes = fpath.stat().st_size
         raw = fpath.read_text(encoding="utf-8", errors="ignore")
-        b_len = utf8_len(raw)
         l_cnt = len(raw.splitlines())
         t_est = estimate_tokens(raw)
-        is_over = b_len > limit_bytes
+        is_over = disk_bytes > limit_bytes
         if is_over:
             over_budget.append(rel_key)
         if rel_key != "memory-wiki/log.md":
-            total_bytes += b_len
+            total_bytes += disk_bytes
             total_tokens += t_est
         files_report[rel_key] = {
             "exists": True,
-            "bytes": b_len,
+            "bytes": disk_bytes,
             "lines": l_cnt,
             "tokens_est": t_est,
             "limit_bytes": limit_bytes,
@@ -499,7 +499,7 @@ def compact_handoff_markdown(
         era rows, and Sections `§1`-`§9` including `§5` Critical Traps verbatim).
       - Vessel Baton-Relay format: trims oversized sections cleanly on line boundaries.
     """
-    raw = text or ""
+    raw = (text or "").replace("\r\n", "\n")
     before_bytes = utf8_len(raw)
     cap = max(2_048, int(max_bytes))
     keep_n = max(1, int(keep_recent_rows))
