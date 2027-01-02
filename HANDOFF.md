@@ -1,8 +1,8 @@
 # J.O.S.H.U.A. — Engineering Handoff
 
-> **Updated:** 2027-01-02T01:10:19-05:00
-> **Updated by:** Antigravity CLI (session `e9d8ad42-6f8f-4c5e-a09b-c0131f5c41d9`)
-> **Priority Mission:** EPIC `#208` + `#213` + `#214` COMPLETE & CLOSED (`aim-joshua==1.11.1` PASS 20 `A+`; 4-OS CI `53256333571` GREEN; ZERO-GITOPS VESSEL HANDBOOK & CONTEXT-BUDGET GOVERNANCE LIVE). NEXT: OPERATOR-SELECTED EPIC `#142` P2/P3 SLICE (`#143` strictly approval-gated + `git bundle` first).
+> **Updated:** 2027-01-02T15:32:00-05:00
+> **Updated by:** Antigravity CLI (session `b8c42275-5675-430e-8b0c-7b47c29b9cc3`)
+> **Priority Mission:** `#215`–`#217` + `aim-connect#441` COMPLETE & CLOSED (`v1.11.1` PASS 20 `A+`; 4-OS CI `53352998194` GREEN; `250 passed, 1 skipped`; `./aim mode` SWITCHER, COCKPIT TUI, & OAUTH-ONLY `./aim relay` LIVE). NEXT: OPERATOR-SELECTED FLEET `#217` ROLLOUT OR EPIC `#142` P2/P3 SLICE (`#143` approval-gated + `git bundle`).
 > **Operator:** Brian Vasquez (`@BrianV1981` / `brianv1981@gmail.com`)
 
 ---
@@ -10,10 +10,9 @@
 ## 0. COMPLETED WORK (DO NOT REVISIT)
 | Session | Work | Status |
 |---------|------|--------|
-| e9d8ad42 (`#213` + `#214`) | **Shipped `#213` (`22577d33`, CI `53253672192` green, CLOSED) & `#214` (`32fc6f5c`/`37f60206`, 4-OS CI `53256333571` + `gitleaks` `53256333575` green, `237 passed, 1 skipped`, CLOSED):** expanded `VESSEL_OS.md` & Vessel templates with SQLite WAL + lazy LanceDB dual-memory guide, pruned all `11` developer manuals from Vessel disk & `memory_lance`, shipped `context_budget.py` (`12 KB` Vessel `HANDOFF.md` / `4 KB` `profile.md` / `50`-entry `log.md -> log_archive.md` auto-caps, `./aim compact-handoff`, `./aim vessel compact`, `doctor`/`health` checks), synced `~/.aim/engine`, and compacted `HANDOFF.md` (`64.0 KB -> <16 KB`, vaulted on `#136`). | ✅ SHIPPED (`37f60206`) |
-| e9d8ad42 (Epic `#208` Phase 3) | **Closed `#211`, `#208`, & `aim-calendar#69`:** isolated `aim-calendar` concierge seat under `~/aim-seats/<seat>/` via `AIM_ANALYST_PROFILE_PATH` (`162/162` tests green, `:8770` cold-archived), converged `21/21` cloud subscriber seats onto `v1.11.1 --mode vessel` (`21/21` `vessel doctor` + `seat-backup` green, CI `53233511574` green), cold-bundled (`~/aim_legacy_archive/cold_vault_20270101_epic208/`) & archived `6/6` superseded OS forks on GitHub, and notified `aim-ecosystem`. | ✅ SHIPPED (Epic `#208`) |
-| 660a7d64 (`v1.11.0`–`v1.11.1` + Pass 20 `A+`) | **Shipped Epic `#208` Phases 1–2 (`#209`, `#210`, `#212` CLOSED):** `44/44` cross-OS `v1.10.0` rollout, `--mode vessel` runtime (`BatonRelayStore` Option-1A `conversations.db`, `o-rwx` ACLs, `bwrap --clearenv --new-session`, symlink rejection, `rclone crypt` `seat-backup`), PyPI `aim-joshua==1.11.1` (`53227608683`), WSL2+Win11 `~/.aim/engine` sync, and `aim-auditor` Pass 20 Grade `A+` (`47/47` `JOSH-*` closed). | ✅ CERTIFIED A+ (`v1.11.1`) |
-| Rolling Archive (33 sessions, `v1.0.0`–`v1.10.0`) | Verbatim pre-compaction rows vaulted in `#136` (`sha256=07bd41013505...`), `joshua_os/archive/handoff_snapshots/`, `CHANGELOG.md`, and `memory-wiki/log.md`. | 📚 ARCHIVED (`#136`, `#214`) |
+| b8c42275 (`#215`–`#217`, `aim-connect#441`) | **Shipped `#215` (`b21cde1b`, `67/67` WSL2+Win11 roots), `#216` (`a0f30da0`), & `#217` (`2af236c4`, 4-OS CI `53352998194` + `gitleaks` `53352997904` green, `250 passed, 1 skipped`, CLOSED):** lossless `<200ms` `./aim mode` switcher *(... archived)* | ✅ SHIPPED (`2af236c4`) |
+| e9d8ad42 (`#213` + `#214`) | **Shipped `#213` (`22577d33`, CI `53253672192` green, CLOSED) & `#214` (`32fc6f5c`/`37f60206`, 4-OS CI `53256333571` + `gitleaks` `53256333575` green, `237 passed, 1 skipped`, CLOSED):** expanded `VESSEL_OS.md` & Vessel templates with SQLite *(... archived)* | ✅ SHIPPED (`37f60206`) |
+| Rolling Archive (3 sessions) | Verbatim pre-compaction rows vaulted in local SHA-256 snapshot (`joshua_os/archive/handoff_snapshots/`), `CHANGELOG.md`, and `memory-wiki/log.md`. | 📚 ARCHIVED |
 | `v0.7.x`–`v0.8.x` Era | #74–#114 (see `CHANGELOG.md`, `memory-wiki/`, & `#136`): Windows launchers, direct-to-`main` memory exemption (`#101`), `AGENTS.md == default_AGENTS.md` (`#103`), host-path hygiene (`#108`), FTS5 `history.db` (`#110`), `🔊` TTS (`#111`). **Tombstones:** `reincarnation` (`#74`) and `swarm` CLI (`#89`) permanently purged. | 📚 ARCHIVED (`#136`) |
 
 *(Rolling-window budget `<= 16 KB` enforced via `./aim compact-handoff --check` and `./aim doctor --strict`, `#136`/`#214`.)*
@@ -32,8 +31,8 @@ J.O.S.H.U.A. is the CLI-agnostic OS brain for A.I.M. agents: nested `joshua_os/`
 
 ---
 
-## 2. YOUR MISSION: EXECUTE NEXT OPERATOR-SELECTED EPIC `#142` P2/P3 DELIVERABLE
-Repo is clean on `main` (`37f60206` / `a4eae3e1`; `aim-joshua==1.11.1` on PyPI, Pass 20 Grade `A+`, 4-OS CI `53256333571` + `gitleaks` green, `237 passed, 1 skipped`, `56.66%` coverage; Epic `#208`, `#213`, & `#214` Done on Project `#7`; WSL2 & Win11 `~/.aim/engine` synced). Never start `#143` without explicit Operator approval + `git bundle` backup.
+## 2. YOUR MISSION: EXECUTE NEXT OPERATOR-SELECTED DELIVERABLE (FLEET `#217` ROLLOUT OR EPIC `#142` P2/P3)
+Repo is clean on `main` (`2af236c4`; `aim-joshua==1.11.1` on PyPI, Pass 20 `A+`, 4-OS CI `53352998194` + `gitleaks` `53352997904` green, `250 passed, 1 skipped`, `57.43%` coverage; Epic `#208` & `#213`–`#217` Done on Project `#7`; WSL2 & Win11 `~/.aim/engine` + `aim-skill-library@a6ef3d2` synced). Optional follow-up alongside Epic `#142`: roll `#216`/`#217` across the `66` downstream WSL2+Win11 workspaces via `./aim update --source ~/aim-joshua --skip-deps`. Never start `#143` without explicit Operator approval + `git bundle` backup.
 
 ### Execution Queue (Remaining Epic `#142` P2/P3 Backlog — Claim via `./aim projects in-progress <id>` + `./aim fix <id>`)
 #### 1️⃣ CLI & Engine UX Polish (`#174`, `#175`, `#176`)
@@ -51,8 +50,8 @@ Repo is clean on `main` (`37f60206` / `a4eae3e1`; `aim-joshua==1.11.1` on PyPI, 
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
 - **Two-Tier Shared MCP Engine (`#141`, `#150`, `#185`–`#188`):** `search_lancedb` & `recall_memory` run from `~/.aim/engine` (`%USERPROFILE%\.aim\engine` on Win11; optional `127.0.0.1` HTTP daemon via `./aim engine serve`), resolving `<workspace>/joshua_os/memory_lance` + read-only `joshua_os/archive/history.db` FTS5 sessions strictly per project (dynamic `CONFIG.json` embeddings `#195`, `<100ms` cached search `#196`, `<50ms` lexical `./aim recall-hook`, `./aim stats` `#177`) and failing closed with `[NO PROJECT MEMORY DB]` (`AIM_MEMORY_DB` / `AIM_UMBRELLA_SCAN=1` overrides). Fall back to `./aim search` / `.\aim.ps1 search` without MCP (never bare `python3` on Windows).
-- **Developer Mode vs. Vessel Mode (`#208`–`#214`):** Developer repos enforce GitOps worktrees (`aim fix` -> `aim promote`), Kanban (`aim projects`), and direct-to-`main` `/aim-memory-wiki` & `/aim-handoff`. Autopilot Vessel seats (`--mode vessel`, `install-vessel.*`, `aim-vessel`) prune all `11` developer manuals from disk & `memory_lance` (`#213`), block developer GitOps CLI verbs (`rc=2`), pair Option-1A SQLite WAL `conversations.db` (`300k/500k` Baton-Relay) with lazy LanceDB `memory_lance` + `CoreMemoryToolpack`, enforce automatic `12 KB` `HANDOFF.md` / `4 KB` `profile.md` / `50`-entry `log.md -> log_archive.md` caps (`context_budget.py`, `#214`), isolate POSIX seats via `launch_bwrap.sh --clearenv --new-session`, and back up to `~/.aim/vessel-backups/<seat>` (`rclone crypt` fail-closed `./aim seat-backup`).
-- **Incremental 768-Dim Ingestion & 4-OS CI Gate (`#154`, `#164`, `#195`, `#200`):** `bootstrap_brain.py` aborts pre-mutation on offline/partial outages (`--allow-lexical-only` opt-in `#156`), keys cached vectors on `(session_id, sha256, provider:model)` (`--reembed`), and runs incremental delete+add upserts (`optimize()` in `aim clean` + `>=200` reader-safe auto-compaction). `238` tests run across Ubuntu (`3.10`/`3.12`), macOS (`3.12`), and Windows (`3.12`) under `-W error::DeprecationWarning`, `ruff`, `--cov-fail-under=52` (`56.66%`), `pip-audit` (`requirements.txt` & `requirements.lock`), and full-history `gitleaks`.
+- **Developer Mode, Auto Memory Switcher & Two-Lane Continuity (`#208`–`#217`):** `./aim mode` (`mode_switcher.py`, `#215`) switches downstream workspaces offline in `<200ms` between Developer Mode and Auto Memory (`--mode vessel`) Mode (`joshua_os/archive/mode_snapshots/`), paired with `./aim config` TUI and `aim-connect#441`. Continuity uses two strict lanes (`#216`, `#217`): **Lane 1 (Pure API / `opencode` / `--mode vessel` seats)** runs Option-1A SQLite WAL `conversations.db` (`300k/500k` `BatonRelayStore` `prepare_baton_handoff`), lazy `memory_lance`, `context_budget.py` (`12 KB`/`4 KB`/`50`-entry caps `#214`), `launch_bwrap.sh --clearenv --new-session`, and `rclone crypt` `./aim seat-backup` with **zero `tmux` scripting**; **Lane 2 (Locked OAuth TUIs `agy`, `claude`, `codex`, `grok` only)** runs `./aim relay` (`aim_relay.py`: dual idle proof, verified `/new` or `/clear`, Turn-1 `HANDOFF.md` pin, and `ConversationService` ticket rename; fails closed `rc=2` `API_PIPELINE_PROTECTED` on `opencode` & `--mode vessel` seats).
+- **Incremental 768-Dim Ingestion & 4-OS CI Gate (`#154`, `#164`, `#195`, `#200`):** `bootstrap_brain.py` aborts pre-mutation on offline/partial outages (`--allow-lexical-only` opt-in `#156`), keys cached vectors on `(session_id, sha256, provider:model)` (`--reembed`), and runs incremental delete+add upserts (`optimize()` in `aim clean` + `>=200` reader-safe auto-compaction). `251` tests run across Ubuntu (`3.10`/`3.12`), macOS (`3.12`), and Windows (`3.12`) under `-W error::DeprecationWarning`, `ruff`, `--cov-fail-under=52` (`57.43%`), `pip-audit` (`requirements.txt` & `requirements.lock`), and full-history `gitleaks`.
 
 ---
 
@@ -79,7 +78,7 @@ Follow strict GitOps workflow for any future tasks:
 - **Legacy `aim-agy_os/` Migration:** Copy updated `joshua_os/.aim_core/config_utils.py` *before* running `./aim update` on pre-`joshua_os` repos.
 - **Strict OS Kernel Scope & Dedicated `aim-ecosystem` Agent:** Keep `aim-joshua/memory-wiki/` and `HANDOFF.md` strictly scoped to the OS kernel. Never edit `~/aim-ecosystem/README.md` directly — route catalog updates via `amail send --from aim-joshua --to aim-ecosystem`.
 - **Reader-Safe Indexing, Unmocked CLI Gate & Shared Engine (`#141`, `#150`):** Never run `./aim clean --immediate` while sibling agents hold open `mcp_lancedb.py` stdio readers (use `./aim index` or reader-safe `./aim clean`). Every new CLI route requires unmocked subprocess `pytest` coverage. Never register project-local `mcp_lancedb.py` paths — always use `~/.aim/engine` (`./aim engine sync --force --skip-deps` after `.aim_core/` edits; `./aim engine rollback` restores `engine.prev`).
-- **OpenCode Skills ≠ Slash Commands:** Use `opencode debug skill` and `@<id>` in plain text; `handoff_pulse_generator.py` is `./aim handoff`, not the `aim-handoff` skill.
+- **OpenCode Skills ≠ Slash Commands & Pure API Continuity Boundary (`#217`):** Use `opencode debug skill` and `@<id>` in plain text (`handoff_pulse_generator.py` is `./aim handoff`, not `aim-handoff`). Never wire `opencode` or `--mode vessel` API seats into `./aim relay` or `tmux` paste scripts (`rc=2` `API_PIPELINE_PROTECTED`); keep `BatonRelayStore` / native API rollover pure and restrict `./aim relay` strictly to locked OAuth TUI CLIs (`agy`, `claude`, `codex`, `grok`).
 - **Public Repo Redaction Gate (`JOSH-042`):** `tests/test_v1_1_2_remediation.py` enforces zero-leak checks across tracked files for raw host user paths and private client/brand tokens. Never write private project names or raw `/home/<user>` paths into `HANDOFF.md`, `memory-wiki/`, or public GitHub issues.
 - **Windows `aim.cmd` Self-Delete & LF Parity (`#135`, `#183`, `#214`):** Keep `(goto) 2>nul &` in `aim.cmd` and keep UTF-8 env assignments *after* `(goto) 2>nul &`. Use `newline="\n"` in atomic file writers so byte budgets match identically on Windows and POSIX.
 - **Telemetry & Log Test Isolation (`#148`, `#177`):** `tests/conftest.py` isolates `AIM_ENGINE_ROOT`, `AIM_TELEMETRY_PATH`, and `AIM_LOG_PATH` (note: `test_issue_127` imports `.aim_core` from a temp consumer dir if run before `test_i*`, so evict non-`_CORE_DIR` `sys.modules` entries in `conftest.py` when touching test fixtures); never write test logs to `~/.aim/`.
@@ -92,16 +91,16 @@ Follow strict GitOps workflow for any future tasks:
 ## 6. KEY PATHS
 - `~/aim-joshua/aim`, `aim.ps1`, `aim.cmd` & `joshua_os/install*.{sh,ps1}` (Launchers & Cross-Platform Installers)
 - `~/aim-joshua/joshua_os/.aim_core/aim_cli.py`, `aim_init.py`, `bootstrap_install.py`, `aim_projects.py`, `aim_engine.py`, `register_mcp.py`
-- `~/aim-joshua/joshua_os/.aim_core/aim_vessel.py`, `vessel/`, `vessel_backup.py`, `context_budget.py`, & `templates/{VESSEL_OS,vessel_*}.md` (`#208`–`#214`)
+- `~/aim-joshua/joshua_os/.aim_core/aim_vessel.py`, `vessel/`, `vessel_backup.py`, `context_budget.py`, `mode_switcher.py`, `aim_relay.py`, `aim_config.py`, & `templates/{VESSEL_OS,vessel_*}.md` (`#208`–`#217`)
 - `~/aim-joshua/joshua_os/.aim_core/mcp_lancedb.py`, `retriever.py`, `lance_backend.py`, `bootstrap_brain.py`, `mcp_telemetry.py`, `recall_hook.py`
 - `~/aim-joshua/joshua_os/.aim_core/blackbox_vault.py`, `aim_logging.py`, `process_utils.py`, `aim_demo.py` & `joshua_os/scripts/launch_bwrap.sh`
-- `~/aim-joshua/pyproject.toml`, `SECURITY.md`, `joshua_os/requirements.txt`, `joshua_os/requirements.lock`, `Makefile`, `benchmarks/`, & `tests/` (`238` tests)
+- `~/aim-joshua/pyproject.toml`, `SECURITY.md`, `joshua_os/requirements.txt`, `joshua_os/requirements.lock`, `Makefile`, `benchmarks/`, & `tests/` (`251` tests)
 - `~/aim-joshua/memory-wiki/` & `~/.aim/engine/` (Shared MCP Engine) + `$AIM_MAILBOX_DIR` (A-Mail Maildir)
 
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-`aim-joshua` `v1.11.1` (Pass 20 `A+`) + `#213` (Vessel handbook & 11-manual pruning) + `#214` (`context_budget.py` & `./aim compact-handoff`) are green on `main` (`37f60206`), and Epic `#208` is complete. Remaining **Epic `#142` P2/P3** queue: `#174`–`#176` (CLI `--json` / `engine doctor`), `#171`/`#172`/`#179` (`WHY.md` & integration recipes), `#160`–`#162`/`#178` (OCI/Docker & MCP Registry), `#165` (installer E2E), and `#158` (`semantic_pruning_threshold` cleanup). Keep `#143` strictly approval-gated (`git bundle` first).
+`aim-joshua` `v1.11.1` (Pass 20 `A+`) + `#213`–`#217` (Vessel handbook/11-manual pruning, `context_budget.py`, lossless `./aim mode` + Cockpit TUI, and OAuth-TUI-only `./aim relay` protecting pure API/`opencode`/`BatonRelayStore` seats) are green on `main` (`2af236c4`). Remaining **Epic `#142` P2/P3** queue: `#174`–`#176` (CLI `--json` / `engine doctor`), `#171`/`#172`/`#179` (`WHY.md` & integration recipes), `#160`–`#162`/`#178` (OCI/Docker & MCP Registry), `#165` (installer E2E), and `#158` (`semantic_pruning_threshold` cleanup). Keep `#143` strictly approval-gated (`git bundle` first).
 
 ---
 
@@ -116,6 +115,6 @@ Follow strict GitOps workflow for any future tasks:
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Run `amail check aim-joshua --inject --quiet` and `./aim projects board` to confirm clean inbox and `0` in-progress items on Project `#7`.
-2. Ask the Operator which remaining **Epic `#142` P2/P3** slice to prioritize next (`#174`–`#176` CLI `--json` / `engine doctor`, `#171`/`#179` `WHY.md` & Developer vs `--mode vessel` integration recipes, or `#160`/`#161`/`#178` Docker/MCP Registry distribution), then claim via `./aim projects in-progress <id>` and spawn `./aim fix <id>`.
+1. Run `amail check aim-joshua --inject --quiet` and `./aim projects board --status "In Progress"` to confirm clean inbox and `0` `aim-joshua` in-progress items on Project `#7` (note: if booting on a Turn-1 pinned `HANDOFF.md`, reply with a compact `<=10`-line Pinned Mission Digest first).
+2. Ask the Operator whether to roll `#216`/`#217` (`aim_relay.py`) across the `66` downstream WSL2+Win11 workspaces next or pick up a remaining **Epic `#142` P2/P3** slice (`#174`–`#176` CLI `--json` / `engine doctor`, `#171`/`#179` `WHY.md` & Developer vs `--mode vessel` recipes, or `#160`/`#161`/`#178` Docker/MCP Registry), then claim via `./aim projects in-progress <id>` and spawn `./aim fix <id>`.
 3. Keep `#143` strictly gated on explicit Operator approval + a verified pre-rewrite `git bundle` backup.
