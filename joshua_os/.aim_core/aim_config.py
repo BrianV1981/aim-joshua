@@ -19,7 +19,21 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from rich import print as rprint
+
+def _ensure_utf8_stdio() -> None:
+    """Reconfigure Windows cp1252 stdout/stderr to UTF-8 before Rich Console binds streams (#183, #215)."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+_ensure_utf8_stdio()
+
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -44,6 +58,7 @@ from reasoning_utils import generate_reasoning
 
 AIM_ROOT = OS_ROOT
 console = Console()
+rprint = console.print
 
 
 def _clear_screen() -> None:
