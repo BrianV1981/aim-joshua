@@ -23,9 +23,11 @@ from aim_vessel import (
     main,
     prune_developer_docs_for_vessel_seat,
     scaffold_seat,
+    sync_vessel_seat_lance_index,
 )
 from vessel_backup import (
     create_seat_snapshot,
+    default_seat_backup_dir,
     prune_local_snapshots,
     run_backup_pipeline,
     verify_and_restore_snapshot,
@@ -49,6 +51,7 @@ __all__ = [
     "VesselMemory",
     "__version__",
     "create_seat_snapshot",
+    "default_seat_backup_dir",
     "estimate_tokens",
     "is_vessel_workspace",
     "main",
@@ -56,5 +59,6 @@ __all__ = [
     "prune_local_snapshots",
     "run_backup_pipeline",
     "scaffold_seat",
+    "sync_vessel_seat_lance_index",
     "verify_and_restore_snapshot",
 ]

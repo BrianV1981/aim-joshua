@@ -504,8 +504,8 @@
 - **aim-gbp#1:** PR `#2` merged (`f354b56`). AGENTS.md `Gemini Added Memories` comms block → §8c.
 - DND-protected live vertical and `aim-auditor` untouched. `bash -n` clean on all edited scripts; active (non-archive/memory-wiki/HANDOFF/vendored) legacy grep returns zero hits. Auditor inbox empty; `#181` still awaits its E2E certification.
 
-## [2026-12-12] ingest | Session Resumed After External `baseball-mmo` Tangent; Kernel Unchanged
-- No `aim-joshua` commits since `94e9904f` (2026-11-30, `v1.8.0`); working tree clean; `120` tests collected; shared engine `v1.8.0`. The `baseball-mmo` work lives at `~/baseball-mmo` and is external; no kernel changes.
+## [2026-12-12] ingest | Session Resumed After External Standalone Game Tangent; Kernel Unchanged
+- No `aim-joshua` commits since `94e9904f` (2026-11-30, `v1.8.0`); working tree clean; `120` tests collected; shared engine `v1.8.0`. External standalone game project work lives outside this workspace with zero kernel changes.
 - `#181` remains open only for `aim-auditor` E2E certification (thread `thr_8833d4ec85eb`); inbox empty; the auditor pane reports standing by / running its own handoff. Do not close the epic on the self-report alone.
 - Next: `#183` (Windows `aim.cmd` env + Unicode search), `#144` fail-closed updater, `#170` `aim demo`, `#168` LoCoMo publication; `#143` remains approval-gated.
 - Doctor warns Ollama embeddings are unreachable; semantic search is lexical-only and `./aim index` is fail-closed (`#156`). Restart embeddings before re-indexing.

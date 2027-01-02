@@ -423,7 +423,7 @@ def init_workspace(args=None):
 
         engine_ver = importlib.metadata.version("aim-joshua").strip().lstrip("v") or "0.0.0"
     except Exception:
-        engine_ver = "1.11.0"
+        engine_ver = "1.11.1"
     for ver_cand in (os.path.join(OS_DIR, "VERSION"), os.path.join(BASE_DIR, "VERSION")):
         if os.path.isfile(ver_cand):
             try:
@@ -502,6 +502,7 @@ def init_workspace(args=None):
                 if os.path.isdir(active_lance):
                     shutil.rmtree(active_lance)
                 shutil.copytree(default_lance, active_lance)
+        aim_vessel.sync_vessel_seat_lance_index(BASE_DIR, OS_DIR, replace_seed=bool(is_clean or not already_vessel))
 
         if AIM_CORE_DIR not in sys.path:
             sys.path.insert(0, AIM_CORE_DIR)

@@ -194,7 +194,7 @@ def test_issue_128_zero_posix_slash_loops_zero_aim_ld_and_zero_host_paths():
             "-n",
             "-i",
             "-E",
-            r"(Users\\kingb|/mnt/c/Users/kingb|C:\\joshua|leaddeed|tbsoftwash|skorbane|ayrianna|ld_os|apply_ld_os_docs|scaffold_customer_workspace|philosophers-after-dark)",
+            r"(Users\\kingb|/mnt/c/Users/kingb|C:\\joshua|leaddeed|tbsoftwash|skorbane|ayrianna|ld_os|apply_ld_os_docs|scaffold_customer_workspace|philosophers-after-dark|baseball-mmo)",
             "--",
             ":!tests/test_v1_1_2_remediation.py",
             ":!CHANGELOG.md",

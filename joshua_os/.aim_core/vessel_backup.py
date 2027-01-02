@@ -15,9 +15,14 @@ Security Invariants:
      `--include-secrets`).
   3. Zero Secret Leakage by Default: Never bundles `.env` or `data/*.secret` unless
      `--include-secrets` is passed.
-  4. Tar-Slip & Link Defense on Restore: Rejects absolute paths, `..` traversal, symlinks,
-     and hardlinks before extracting a single byte, and hardens permissions via
-     `harden_sensitive_path()` (preserving group `o-rwx` ACLs on multi-user service seats).
+  4. Symlink & Boundary Containment (JOSH-045): Rejects in-seat symlinks (`is_symlink()` across
+     every directory component and leaf, including SQLite `-wal`/`-shm` companions) and paths
+     resolving outside `seat_dir` before reading a single byte, and defaults snapshot archives
+     to a host-owned vault outside `seat_dir` (`~/.aim/vessel-backups/<seat>`, override
+     `AIM_SEAT_BACKUP_DIR` or `--local-dir`) so `bwrap` RW mounts never expose host backups.
+  5. Tar-Slip & Link Defense on Restore: Rejects absolute paths, `..` traversal, symlinks,
+     hardlinks, and device/FIFO entries before extracting a single byte, and hardens permissions
+     via `harden_sensitive_path()` (preserving group `o-rwx` ACLs on multi-user service seats).
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -80,6 +86,63 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def default_seat_backup_dir(seat: Path) -> Path:
+    """Return a host-owned backup directory outside `seat` so `bwrap` `/work` mounts cannot read archives (JOSH-045)."""
+    env_override = (os.environ.get("AIM_SEAT_BACKUP_DIR") or "").strip()
+    if env_override:
+        return Path(env_override).expanduser().resolve()
+    slug = "".join(c if (c.isalnum() or c in "-_") else "-" for c in (seat.name or "seat")).strip("-") or "seat"
+    digest = hashlib.sha256(str(seat).encode("utf-8")).hexdigest()[:10]
+    return (Path.home() / ".aim" / "vessel-backups" / f"{slug}-{digest}").resolve()
+
+
+def _assert_regular_within_seat(seat: Path, rel_path: str | Path, *, expect_dir: bool = False) -> Path:
+    """Reject any symlink component, special file, or path resolving outside `seat` (JOSH-045)."""
+    rel_obj = Path(rel_path)
+    if rel_obj.is_absolute():
+        try:
+            rel_obj = rel_obj.relative_to(seat)
+        except ValueError as exc:
+            raise PermissionError(f"Path escapes Vessel seat boundary: {rel_path}") from exc
+    if ".." in rel_obj.parts:
+        raise PermissionError(f"Parent traversal rejected inside Vessel seat: {rel_path}")
+
+    cur = seat
+    for part in rel_obj.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise PermissionError(f"Symlink rejected inside Vessel seat: {cur}")
+
+    resolved = cur.resolve()
+    try:
+        resolved.relative_to(seat)
+    except ValueError as exc:
+        raise PermissionError(f"Resolved path escapes Vessel seat boundary: {cur} -> {resolved}") from exc
+
+    st_mode = os.lstat(cur).st_mode
+    if stat.S_ISLNK(st_mode):
+        raise PermissionError(f"Symlink rejected inside Vessel seat: {cur}")
+    if expect_dir:
+        if not stat.S_ISDIR(st_mode):
+            raise PermissionError(f"Expected regular directory inside Vessel seat: {cur}")
+    else:
+        if not stat.S_ISREG(st_mode):
+            raise PermissionError(f"Non-regular file rejected inside Vessel seat: {cur}")
+    return cur
+
+
+def _assert_sqlite_companions_safe(seat: Path, rel_db: str) -> Path:
+    db_file = _assert_regular_within_seat(seat, rel_db, expect_dir=False)
+    for suffix in ("-wal", "-shm", "-journal"):
+        comp_rel = f"{rel_db}{suffix}"
+        comp_path = seat / comp_rel
+        if comp_path.is_symlink():
+            raise PermissionError(f"SQLite companion symlink rejected inside Vessel seat: {comp_path}")
+        if comp_path.exists():
+            _assert_regular_within_seat(seat, comp_rel, expect_dir=False)
+    return db_file
+
+
 def _sqlite_safe_copy(src_db: Path, dst_db: Path) -> None:
     dst_db.parent.mkdir(parents=True, exist_ok=True)
     uri = src_db.resolve().as_uri() + "?mode=ro"
@@ -94,21 +157,37 @@ def _sqlite_safe_copy(src_db: Path, dst_db: Path) -> None:
 
 def _discover_seat_sqlite_dbs(seat: Path) -> List[str]:
     found: List[str] = []
-    if (seat / "conversations.db").is_file():
+    conv = seat / "conversations.db"
+    if conv.is_symlink() or conv.exists():
+        _assert_sqlite_companions_safe(seat, "conversations.db")
         found.append("conversations.db")
     data_dir = seat / "data"
+    if data_dir.is_symlink():
+        raise PermissionError(f"Symlink directory rejected inside Vessel seat: {data_dir}")
     if data_dir.is_dir():
-        for p in sorted(data_dir.glob("*.db")):
-            if p.is_file():
-                found.append(f"data/{p.name}")
+        _assert_regular_within_seat(seat, "data", expect_dir=True)
+        for p in sorted(data_dir.iterdir()):
+            if p.name.endswith(".db"):
+                rel = f"data/{p.name}"
+                _assert_sqlite_companions_safe(seat, rel)
+                found.append(rel)
     return found
 
 
 def _discover_secret_files(seat: Path) -> List[str]:
     data_dir = seat / "data"
+    if data_dir.is_symlink():
+        raise PermissionError(f"Symlink directory rejected inside Vessel seat: {data_dir}")
     if not data_dir.is_dir():
         return []
-    return [f"data/{p.name}" for p in sorted(data_dir.glob("*.secret")) if p.is_file()]
+    _assert_regular_within_seat(seat, "data", expect_dir=True)
+    out: List[str] = []
+    for p in sorted(data_dir.iterdir()):
+        if p.name.endswith(".secret"):
+            rel = f"data/{p.name}"
+            _assert_regular_within_seat(seat, rel, expect_dir=False)
+            out.append(rel)
+    return out
 
 
 def create_seat_snapshot(
@@ -121,8 +200,11 @@ def create_seat_snapshot(
     preserve_group_acl: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Create an atomic, permission-hardened `.tar.gz` snapshot of a Vessel seat."""
-    seat = Path(seat_dir).resolve()
-    out_dir = Path(output_dir).resolve() if output_dir else (seat / "data" / "backups").resolve()
+    raw_seat = Path(seat_dir)
+    if raw_seat.is_symlink():
+        raise PermissionError(f"Refusing to snapshot symlinked seat root: {raw_seat}")
+    seat = raw_seat.resolve()
+    out_dir = Path(output_dir).resolve() if output_dir else default_seat_backup_dir(seat)
     out_dir.mkdir(parents=True, exist_ok=True)
     harden_sensitive_path(out_dir, is_dir=True, preserve_group_acl=preserve_group_acl)
 
@@ -140,42 +222,71 @@ def create_seat_snapshot(
         "files": [],
     }
 
+    # Preflight: validate all candidate files & directories for symlinks/escapes BEFORE opening SQLite or copying
+    verified_singles: List[tuple[str, Path]] = []
+    for rel in SEAT_SINGLE_FILES:
+        cand = seat / rel
+        parent_rel = Path(rel).parent
+        if str(parent_rel) not in ("", ".") and (seat / parent_rel).is_symlink():
+            raise PermissionError(f"Symlink directory rejected inside Vessel seat: {seat / parent_rel}")
+        if cand.is_symlink() or cand.exists():
+            verified_singles.append((rel, _assert_regular_within_seat(seat, rel, expect_dir=False)))
+
+    verified_walked: List[tuple[str, Path]] = []
+    for rel_dir in SEAT_DIRECTORIES:
+        src_dir = seat / rel_dir
+        if src_dir.is_symlink():
+            raise PermissionError(f"Symlink directory rejected inside Vessel seat: {src_dir}")
+        if src_dir.exists():
+            _assert_regular_within_seat(seat, rel_dir, expect_dir=True)
+            for root_str, dirs, files in os.walk(src_dir, topdown=True, followlinks=False):
+                dirs.sort()
+                files.sort()
+                root_p = Path(root_str)
+                for dname in dirs:
+                    d_cand = root_p / dname
+                    if d_cand.is_symlink():
+                        raise PermissionError(f"Symlink directory rejected inside Vessel seat: {d_cand}")
+                    _assert_regular_within_seat(seat, d_cand.relative_to(seat), expect_dir=True)
+                for fname in files:
+                    f_cand = root_p / fname
+                    rel = str(f_cand.relative_to(seat)).replace("\\", "/")
+                    verified_walked.append((rel, _assert_regular_within_seat(seat, rel, expect_dir=False)))
+
+    verified_dbs: List[tuple[str, Path]] = [
+        (rel_db, _assert_sqlite_companions_safe(seat, rel_db))
+        for rel_db in _discover_seat_sqlite_dbs(seat)
+    ]
+    verified_secrets: List[tuple[str, Path]] = (
+        [(rel_sec, _assert_regular_within_seat(seat, rel_sec, expect_dir=False)) for rel_sec in _discover_secret_files(seat)]
+        if include_secrets
+        else []
+    )
+
     with tempfile.TemporaryDirectory(prefix="vessel_snap_stage_") as stage_raw:
         stage = Path(stage_raw)
 
-        for rel in SEAT_SINGLE_FILES:
-            src = seat / rel
-            if src.is_file():
-                dst = stage / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-                included_files.append(rel)
+        for rel, src in verified_singles:
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst, follow_symlinks=False)
+            included_files.append(rel)
 
-        for rel_dir in SEAT_DIRECTORIES:
-            src_dir = seat / rel_dir
-            if src_dir.is_dir():
-                for item in sorted(src_dir.rglob("*")):
-                    if item.is_file():
-                        rel = str(item.relative_to(seat)).replace("\\", "/")
-                        dst = stage / rel
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(item, dst)
-                        included_files.append(rel)
+        for rel, verified in verified_walked:
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(verified, dst, follow_symlinks=False)
+            included_files.append(rel)
 
-        for rel_db in _discover_seat_sqlite_dbs(seat):
-            src_db = seat / rel_db
-            if src_db.is_file():
-                _sqlite_safe_copy(src_db, stage / rel_db)
-                included_files.append(rel_db)
+        for rel_db, src_db in verified_dbs:
+            _sqlite_safe_copy(src_db, stage / rel_db)
+            included_files.append(rel_db)
 
-        if include_secrets:
-            for rel_sec in _discover_secret_files(seat):
-                src_sec = seat / rel_sec
-                if src_sec.is_file():
-                    dst_sec = stage / rel_sec
-                    dst_sec.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src_sec, dst_sec)
-                    included_files.append(rel_sec)
+        for rel_sec, src_sec in verified_secrets:
+            dst_sec = stage / rel_sec
+            dst_sec.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_sec, dst_sec, follow_symlinks=False)
+            included_files.append(rel_sec)
 
         manifest["files"] = sorted(included_files)
         (stage / "backup_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -371,8 +482,11 @@ def run_backup_pipeline(
     if include_secrets and allow_unencrypted_remote and rclone_remotes:
         raise PermissionError("Cannot combine --include-secrets with --allow-unencrypted-remote.")
 
-    seat = Path(seat_dir).resolve()
-    target_local = Path(local_dir).resolve() if local_dir else (seat / "data" / "backups").resolve()
+    raw_seat = Path(seat_dir)
+    if raw_seat.is_symlink():
+        raise PermissionError(f"Refusing to snapshot symlinked seat root: {raw_seat}")
+    seat = raw_seat.resolve()
+    target_local = Path(local_dir).resolve() if local_dir else default_seat_backup_dir(seat)
     snap = create_seat_snapshot(
         seat,
         target_local,
@@ -407,7 +521,11 @@ def run_backup_pipeline(
 def configure_seat_backup_subparsers(sub: Any) -> None:
     p_run = sub.add_parser("run", help="Create a SQLite-safe local snapshot and optionally push to encrypted rclone remotes")
     p_run.add_argument("--seat", default=None, help="Path to Vessel seat workspace (default: active workspace / cwd)")
-    p_run.add_argument("--local-dir", default=None, help="Output backup directory (default: <seat>/data/backups)")
+    p_run.add_argument(
+        "--local-dir",
+        default=None,
+        help="Output backup directory (default: ~/.aim/vessel-backups/<seat>, outside bwrap RW mount)",
+    )
     p_run.add_argument(
         "--remote",
         action="append",

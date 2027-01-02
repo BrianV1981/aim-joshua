@@ -30,6 +30,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,7 @@ def get_vessel_version() -> str:
     try:
         return importlib.metadata.version("aim-joshua")
     except Exception:
-        return "1.11.0"
+        return "1.11.1"
 
 
 __version__ = get_vessel_version()
@@ -111,6 +112,8 @@ def _atomic_write_text(
     harden: bool = True,
 ) -> Path:
     """Atomically write UTF-8 text via temp file + os.replace and harden permissions."""
+    if dest.is_symlink():
+        raise PermissionError(f"Refusing to write through symlink: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_raw = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
     try:
@@ -256,10 +259,28 @@ class BatonRelayStore:
         self._lowercase_status = False
 
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        for cand in (
+            self.db_path,
+            Path(f"{self.db_path}-wal"),
+            Path(f"{self.db_path}-shm"),
+            Path(f"{self.db_path}-journal"),
+            self.handoff_path,
+            self.pending_baton_path,
+        ):
+            if cand.is_symlink():
+                raise PermissionError(f"Symlink rejected on BatonRelayStore path: {cand}")
         self._init_schema()
         harden_sensitive_path(self.db_path, is_dir=False, preserve_group_acl=self.preserve_group_acl)
 
     def _connect(self) -> sqlite3.Connection:
+        for cand in (
+            self.db_path,
+            Path(f"{self.db_path}-wal"),
+            Path(f"{self.db_path}-shm"),
+            Path(f"{self.db_path}-journal"),
+        ):
+            if cand.is_symlink():
+                raise PermissionError(f"Symlink rejected on BatonRelayStore database path: {cand}")
         conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
@@ -832,7 +853,10 @@ class VesselMemory:
         *,
         preserve_group_acl: Optional[bool] = None,
     ) -> None:
-        self.seat_dir = Path(seat_dir).resolve()
+        raw_seat = Path(seat_dir)
+        if raw_seat.is_symlink():
+            raise PermissionError(f"Symlinked Vessel seat root rejected: {raw_seat}")
+        self.seat_dir = raw_seat.resolve()
         self.preserve_group_acl = preserve_group_acl
         self.profile_path = self.seat_dir / "profile.md"
         self.wiki_dir = self.seat_dir / "memory-wiki"
@@ -841,17 +865,40 @@ class VesselMemory:
         self.log_path = self.wiki_dir / "log.md"
 
     def _ensure_within_seat(self, target: Path) -> Path:
-        resolved = target.resolve()
+        """Reject parent escapes, in-seat symlink components, and resolved escapes out of `seat_dir` (JOSH-045)."""
+        target_obj = Path(target)
+        lexical_abs = Path(os.path.abspath(target_obj if target_obj.is_absolute() else (self.seat_dir / target_obj)))
+        try:
+            rel_parts = lexical_abs.relative_to(self.seat_dir).parts
+        except ValueError as exc:
+            raise PermissionError(f"Path escapes vessel workspace: {target}") from exc
+
+        cur = self.seat_dir
+        for part in rel_parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise PermissionError(f"Symlink rejected inside vessel workspace: {cur}")
+
+        resolved = cur.resolve()
         try:
             resolved.relative_to(self.seat_dir)
         except ValueError as exc:
             raise PermissionError(f"Path escapes vessel workspace: {target}") from exc
         return resolved
 
+    def _read_regular_utf8(self, target: Path) -> str:
+        verified = self._ensure_within_seat(target)
+        st_mode = os.lstat(verified).st_mode
+        if stat.S_ISLNK(st_mode) or not stat.S_ISREG(st_mode):
+            raise PermissionError(f"Non-regular file rejected inside vessel workspace: {target}")
+        return verified.read_text(encoding="utf-8", errors="ignore")
+
     def read_profile(self) -> str:
-        if not self.profile_path.is_file():
+        if self.profile_path.is_symlink():
+            raise PermissionError(f"Symlink rejected inside vessel workspace: {self.profile_path}")
+        if not self.profile_path.exists():
             return ""
-        return redact_secrets(self.profile_path.read_text(encoding="utf-8"))
+        return redact_secrets(self._read_regular_utf8(self.profile_path))
 
     def save_profile(
         self,
@@ -891,6 +938,10 @@ class VesselMemory:
         summary: str = "",
     ) -> Dict[str, Any]:
         slug = _slugify(page_slug)
+        self._ensure_within_seat(self.wiki_dir)
+        self._ensure_within_seat(self.pages_dir)
+        self._ensure_within_seat(self.index_path)
+        self._ensure_within_seat(self.log_path)
         self.pages_dir.mkdir(parents=True, exist_ok=True)
         harden_sensitive_path(self.wiki_dir, is_dir=True, preserve_group_acl=self.preserve_group_acl)
         harden_sensitive_path(self.pages_dir, is_dir=True, preserve_group_acl=self.preserve_group_acl)
@@ -905,8 +956,8 @@ class VesselMemory:
         self._rebuild_index()
 
         existing_log = (
-            self.log_path.read_text(encoding="utf-8")
-            if self.log_path.is_file()
+            self._read_regular_utf8(self.log_path)
+            if (self.log_path.is_symlink() or self.log_path.exists())
             else "# Memory Wiki Consolidation Log\n\n"
         )
         entry = f"- **{_utc_stamp()} — `pages/{slug}.md`:** {clean_summary}\n"
@@ -919,7 +970,15 @@ class VesselMemory:
         }
 
     def _rebuild_index(self) -> None:
-        pages = sorted(self.pages_dir.glob("*.md")) if self.pages_dir.is_dir() else []
+        self._ensure_within_seat(self.wiki_dir)
+        self._ensure_within_seat(self.index_path)
+        pages: List[Path] = []
+        if self.pages_dir.is_symlink() or self.pages_dir.exists():
+            self._ensure_within_seat(self.pages_dir)
+            for cand in sorted(self.pages_dir.iterdir()):
+                if cand.name.endswith(".md"):
+                    self._ensure_within_seat(cand)
+                    pages.append(cand)
         lines = [
             "# Memory Wiki Index",
             "",
@@ -931,7 +990,7 @@ class VesselMemory:
         else:
             for p in pages:
                 first_heading = p.stem
-                for raw_line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                for raw_line in self._read_regular_utf8(p).splitlines():
                     if raw_line.startswith("# "):
                         first_heading = raw_line[2:].strip()
                         break
@@ -956,7 +1015,7 @@ class VesselMemory:
                 self.seat_dir / "joshua_os" / "memory_lance",
                 self.seat_dir / "memory_lance",
             ):
-                if lance_cand.is_dir():
+                if lance_cand.is_dir() and not lance_cand.is_symlink():
                     try:
                         import retriever
 
@@ -968,7 +1027,16 @@ class VesselMemory:
                             include_sessions=False,
                         )
                         for h in hits:
-                            src = str(h.get("source") or "memory_lance")
+                            src = str(h.get("source") or "")
+                            if not src:
+                                try:
+                                    meta_obj = json.loads(str(h.get("metadata") or "{}"))
+                                    if isinstance(meta_obj, dict):
+                                        src = str(meta_obj.get("source") or "")
+                                except Exception:
+                                    src = ""
+                            if not src:
+                                src = str(h.get("session_id") or "memory_lance")
                             seen_paths.add(src)
                             results.append(
                                 {
@@ -982,17 +1050,30 @@ class VesselMemory:
                         pass
                     break
 
+        if self.wiki_dir.is_symlink():
+            raise PermissionError(f"Symlink rejected inside vessel workspace: {self.wiki_dir}")
+
         tokens = list(dict.fromkeys(t.lower() for t in re.findall(r"[a-zA-Z0-9_]+", query or "") if len(t) >= 2))
-        if tokens and self.wiki_dir.is_dir():
+        if tokens and self.wiki_dir.exists():
+            self._ensure_within_seat(self.wiki_dir)
             scored: List[tuple[int, int, int, Path, str]] = []
-            for md in sorted(self.wiki_dir.rglob("*.md")):
-                text = md.read_text(encoding="utf-8", errors="ignore")
-                low = text.lower()
-                distinct = sum(1 for tok in tokens if tok in low)
-                score = sum(low.count(tok) for tok in tokens)
-                if score > 0:
-                    is_page = 1 if md.name not in ("index.md", "log.md") else 0
-                    scored.append((distinct, is_page, score, md, text))
+            for root_str, dirs, files in os.walk(self.wiki_dir, topdown=True, followlinks=False):
+                dirs.sort()
+                files.sort()
+                root_p = Path(root_str)
+                for dname in dirs:
+                    self._ensure_within_seat(root_p / dname)
+                for fname in files:
+                    if not fname.endswith(".md"):
+                        continue
+                    md = root_p / fname
+                    text = self._read_regular_utf8(md)
+                    low = text.lower()
+                    distinct = sum(1 for tok in tokens if tok in low)
+                    score = sum(low.count(tok) for tok in tokens)
+                    if score > 0:
+                        is_page = 1 if md.name not in ("index.md", "log.md") else 0
+                        scored.append((distinct, is_page, score, md, text))
 
             scored.sort(key=lambda item: (-item[0], -item[1], -item[2], str(item[3])))
             for _distinct, _is_page, score, path, text in scored:
@@ -1011,9 +1092,17 @@ class VesselMemory:
         return results[:lim]
 
     def list_pages(self) -> List[str]:
-        if not self.pages_dir.is_dir():
+        if self.pages_dir.is_symlink():
+            raise PermissionError(f"Symlink rejected inside vessel workspace: {self.pages_dir}")
+        if not self.pages_dir.exists():
             return []
-        return [p.name for p in sorted(self.pages_dir.glob("*.md"))]
+        self._ensure_within_seat(self.pages_dir)
+        out: List[str] = []
+        for p in sorted(self.pages_dir.iterdir()):
+            if p.name.endswith(".md"):
+                self._ensure_within_seat(p)
+                out.append(p.name)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -1222,6 +1311,114 @@ def prune_developer_docs_for_vessel_seat(os_dir: Path | str) -> List[str]:
         except Exception:
             pass
     return removed
+
+
+def _chunk_markdown_for_seed(text: str, max_chars: int = 1400) -> List[str]:
+    """Lightweight stdlib paragraph chunker for lexical Vessel LanceDB seeding without heavy imports."""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", (text or "").strip()) if p.strip()]
+    if not paras:
+        return []
+    chunks: List[str] = []
+    buf: List[str] = []
+    cur_len = 0
+    for para in paras:
+        if buf and cur_len + len(para) + 2 > max_chars:
+            chunks.append("\n\n".join(buf))
+            buf = [para]
+            cur_len = len(para)
+        else:
+            buf.append(para)
+            cur_len += len(para) + (2 if buf else 0)
+    if buf:
+        chunks.append("\n\n".join(buf))
+    return chunks
+
+
+def sync_vessel_seat_lance_index(
+    seat_dir: Path | str,
+    os_dir: Path | str,
+    *,
+    replace_seed: bool = True,
+) -> Dict[str, Any]:
+    """Purge pruned developer GitOps manual rows from `<os_dir>/memory_lance` and seed `VESSEL_OS.md`/`VESSEL.md`/`AGENTS.md` (JOSH-047)."""
+    import hashlib
+
+    seat = Path(seat_dir).resolve()
+    os_root = Path(os_dir).resolve()
+    lance_dir = os_root / "memory_lance"
+    if not lance_dir.is_dir() or importlib.util.find_spec("lancedb") is None:
+        return {"synced": False, "reason": "no_lancedb"}
+
+    dev_sids = frozenset(f"foundation-joshua_os/joshua_os_docs/{m}" for m in DEVELOPER_ONLY_MANUALS)
+    try:
+        from lance_backend import VectorBackend
+
+        vb = VectorBackend(path=str(lance_dir))
+        existing_rows = vb._projected_rows(vb.get_table(), ("fragment_id", "session_id"))
+        existing_sids = {str(r.get("session_id") or "") for r in existing_rows}
+
+        targets: List[tuple[str, str, Path]] = [
+            ("foundation-AGENTS.md", "AGENTS.md", seat / "AGENTS.md"),
+            ("foundation-VESSEL.md", "VESSEL.md", seat / "VESSEL.md"),
+            (
+                "foundation-joshua_os/joshua_os_docs/VESSEL_OS.md",
+                "joshua_os/joshua_os_docs/VESSEL_OS.md",
+                os_root / "joshua_os_docs" / "VESSEL_OS.md",
+            ),
+        ]
+        fragments: List[Dict[str, Any]] = []
+        now_iso = _utc_now_iso()
+        for sid, rel_label, fpath in targets:
+            if not replace_seed and sid in existing_sids and sid != "foundation-AGENTS.md":
+                continue
+            if not replace_seed and sid == "foundation-AGENTS.md" and "foundation-joshua_os/joshua_os_docs/VESSEL_OS.md" in existing_sids:
+                continue
+            if not fpath.is_file() or fpath.is_symlink():
+                continue
+            raw_text = fpath.read_text(encoding="utf-8", errors="ignore")
+            chunks = _chunk_markdown_for_seed(raw_text)
+            total = len(chunks)
+            for idx, chunk in enumerate(chunks, 1):
+                sha = hashlib.sha256(chunk.encode("utf-8")).hexdigest()
+                meta = {
+                    "source": rel_label,
+                    "chunk": idx,
+                    "total_chunks": total,
+                    "sha256": sha,
+                    "lexical_only": True,
+                    "embed_model": "lexical:seed",
+                    "embed_dim": 768,
+                }
+                fragments.append(
+                    {
+                        "session_id": sid,
+                        "type": "foundation_knowledge",
+                        "content": f"[Source: {rel_label} | Part {idx}/{total}]\n{chunk}",
+                        "timestamp": now_iso,
+                        "metadata": json.dumps(meta),
+                        "source_db": "foundation_docs",
+                        "vector": [0.0] * 768,
+                    }
+                )
+
+        needs_purge = bool(existing_sids & dev_sids)
+        if not fragments and not needs_purge:
+            return {"synced": True, "upserted": 0, "purged_dev_manuals": False}
+
+        vb.upsert_fragments(
+            fragments,
+            purge_predicate=lambda row, _incoming: str(row.get("session_id") or "") in dev_sids,
+            compact_immediate=False,
+        )
+        lock_file = lance_dir / ".lance.lock"
+        if lock_file.is_file():
+            try:
+                lock_file.unlink()
+            except OSError:
+                pass
+        return {"synced": True, "upserted": len(fragments), "purged_dev_manuals": needs_purge}
+    except Exception as exc:
+        return {"synced": False, "error": str(exc)}
 
 
 def _load_vessel_template(template: str, kind: str) -> str:

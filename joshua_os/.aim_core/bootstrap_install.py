@@ -596,7 +596,7 @@ def install_project(
                     operator_email=operator_email,
                     local_git_ledger=not had_git,
                 )
-                engine_ver = "1.11.0"
+                engine_ver = "1.11.1"
                 if (dst_os / "VERSION").is_file():
                     engine_ver = (dst_os / "VERSION").read_text(encoding="utf-8").strip().lstrip("v") or engine_ver
                 cfg_payload = {
@@ -632,6 +632,7 @@ def install_project(
                 harden_sensitive_path(cfg_path, is_dir=False)
                 _ensure_gitignore(target)
                 _seed_memory_wiki_and_lance(target, cli_name)
+                aim_vessel.sync_vessel_seat_lance_index(target, dst_os, replace_seed=True)
                 if not had_git and seat_info.get("git_local_only"):
                     _create_initial_scaffold_commit(target, vessel_mode=True)
             else:
